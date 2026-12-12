@@ -1,6 +1,63 @@
 # CPU regression and reproducibility
 
-## Scope
+## AtomFab Gym 0.6.3
+
+Local checks used the 0.6.3 checkout at `f809ded` with the policy fix applied, on Linux with Python 3.11.5, NumPy 2.4.6, SciPy 1.17.1, ASE 3.30.0 and Gymnasium 1.4.0. The regression environment included JAX 0.8.3, JAX MD 0.2.29, CPU PyTorch 2.15.0 and sb3-contrib 2.9.2.
+
+The full CPU suite passed **260 tests in 147.10 seconds** with no failures or skips, including the modified-policy regression and the optional masked PPO round trip. Gymnasium issued 74 warnings about space bounds, normalization and checking wrapped environments. The [workflow](../.github/workflows/ci.yml) passed actionlint 1.7.9 locally.
+
+### Starter notebook
+
+The [starter](../hackathon/starter.ipynb) ran in a separate, fresh environment with only `.[notebook]` installed. It had pandas 3.1.2, nbclient 0.11.0 and JupyterLab 4.6.7. JAX, JAX MD, PyTorch, sb3-contrib and tblite were absent. All three optional physics switches stayed off.
+
+Each preset ran all 26 code cells with a fresh kernel, the interactive designer enabled, 1,536 commands per fit, training seed 17 and evaluation seed 845319. Times include kernel startup, training, paired evaluation, plots, export, in-notebook reload and kernel shutdown. They exclude installation and a separate check of the downloaded ZIP. Each time is one local measurement.
+
+| Preset | Time | Distinct starts | Shaped Q | Sparse Q | Learned exposure | Random | Greedy | Dose-aware |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `trimer` | 8.66 s | 10 | 9 | 3 | 12 | 2 | 14 | 13 |
+| `hexagon` | 8.83 s | 16 | 0 | 0 | 9 | 0 | 14 | 12 |
+| `islands` | 8.52 s | 15 | 0 | 0 | 10 | 0 | 15 | 15 |
+| `double_ring` | 10.89 s | 16 | 0 | 0 | 13 | 0 | 15 | 13 |
+| `periodic_trimer` | 8.10 s | 8 | 14 | 6 | 12 | 1 | 15 | 13 |
+
+Controller columns count exact completions out of **16 paired trials** per preset. All trials were valid. The two Q learners had no exact completions on three presets. On `double_ring`, every shaped Q decision encountered a silicon layout absent from training. The starter falls back to its first legal command on unseen layouts. These single-seed results depend on target geometry, displacement, budgets and rate table.
+
+### Reproducibility checks
+
+- Changing `policy()` to choose the next legal command exposed the original bug on the first sparse action. The old export verified its own incorrect behavior. The regression now independently reconstructs the edit from each Q checkpoint and checks both trajectories alongside unmodified exposure and reference controllers.
+- With the default policy, the pre-fix and updated trimer runs produced identical checkpoint contents, target, evaluation plan, 96 trajectories and non-timing episode metrics.
+- Each of the five downloaded ZIPs contained the design, training configuration, evaluation plan, reports, policy source and three checkpoints. Running `fabrication_policy.py` in each extracted directory reproduced 48 learned trajectories per preset, 240 total. A separate replay including the three baselines matched all 480 recorded action sequences, frames and non-timing episode metrics.
+
+### README replay
+
+The [animation](fabrication.gif) shows episode 10 of the `hexagon` preset under `exposure`, which combines greedy positioning with learned dose. To inspect it, run that preset with the settings above and select the controller and episode in the replay. In `report.json` the entry is `runs["exposure"][9]` with episode seed `5420559675557419481`.
+
+The recorded commands 14, 32, 38 and 47 moved silicon from sites 24 to 23, 41 to 40, 53 to 38 and 56 to 39. Replaying the checkpoint in `FabricationEnv` verified these exchanges and the total of 12 synthetic exposure units. The GIF uses a cropped lattice projection and interpolates between discrete states for clarity. The intermediate motion and playback speed have no physical time or trajectory interpretation.
+
+### Run the current checks
+
+The CI workflow defines separate Python 3.11 jobs for pushes and pull requests. The results above are from local runs. Hosted runners have yet to execute this workflow.
+
+For the full regression suite, run from the checkout in a fresh environment.
+
+```sh
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -e ".[test,notebook,ppo]"
+python -m pip check
+JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest -q
+```
+
+For the default trimer smoke test, use another fresh environment.
+
+```sh
+python -m pip install -e ".[notebook]"
+python -m pip check
+python tests/test_starter.py
+```
+
+The smoke test executes a copy in memory and verifies the download in a temporary directory. To repeat the full preset comparison, change `EXAMPLE` in the designer cell and run all cells in a fresh kernel for each row above.
+
+## Historical validation for the 0.6.0 migration
 
 The reference tree was the clean local commit `a5ac89b8121d1bc3d6c57df010a6fc13a10ca85e`. The baseline ran before the package move. The comparison used Linux on CPU, Python 3.11.5, NumPy 2.4.6, SciPy 1.17.1, ASE 3.30.0 and Gymnasium 1.4.0. The extended environment used JAX 0.8.3, JAX MD 0.2.29, CPU PyTorch 2.15.0 and sb3-contrib 2.9.2.
 
@@ -45,7 +102,7 @@ The original and migrated fast environments ran in alternating order on the same
 
 On this run reset times changed by less than 1%. Steps took approximately 3.3% longer on the trimer and 1.9% longer on UTK. These are local measurements. Custom callbacks incur additional snapshot copies and user computation.
 
-## Repeat the checks
+### Historical wheel and notebook checks
 
 From a Python 3.11 environment in the checkout, run
 

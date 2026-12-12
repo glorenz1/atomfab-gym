@@ -2,6 +2,10 @@
 
 AtomFab Gym is an open-source Gymnasium environment for reinforcement learning and autonomous atomic fabrication using simulated electron-beam manipulation. It enables researchers to construct user-defined atomic structures, investigate beam-action policies and develop reward functions for efficient atomic manipulation.
 
+![Synthetic graphene simulation showing four beam actions moving silicon onto the six sites of a hexagon](docs/fabrication.gif)
+
+*In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
+
 On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The default simulator samples fast stochastic exchanges, misses and damage. Optional research environments model beam position, physical dwell, recoil and atomic relaxation.
 
 ## Installation
