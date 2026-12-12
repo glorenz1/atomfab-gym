@@ -133,7 +133,7 @@ Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook 
 
 ## Hackathon
 
-The [AtomFab hackathon](hackathon/) invites you to design a silicon structure, train an agent and compare its accuracy, beam exposure and damage against reference controllers. The directory includes a starter notebook and an executed example.
+The [AtomFab hackathon](hackathon/) invites you to design a silicon structure, train an agent and compare its accuracy, beam exposure and damage against reference controllers. Open the [starter notebook](hackathon/starter.ipynb) to run the CPU example and edit the target, reward and agent.
 
 ## Simulation backends and scientific limitations
 

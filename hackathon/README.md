@@ -2,7 +2,7 @@
 
 Train an autonomous agent to build a silicon structure of your own design in graphene. Aim for reliable, accurate fabrication while minimizing beam exposure, unnecessary actions and structural damage. Choose your target, reward function and learning algorithm.
 
-Start with [challenge.ipynb](challenge.ipynb) to run your experiment. Open [example_run.ipynb](example_run.ipynb) to see a complete CPU run on the three-silicon target. The example includes the evaluation tables, an interactive replay and a downloadable experiment archive.
+Use [starter.ipynb](starter.ipynb) for the entire challenge. **Run All Cells** trains the agents on a small target, compares them on the same trials, displays an interactive replay and creates your submission archive.
 
 ## Installation
 
@@ -12,18 +12,43 @@ Use a fresh Python 3.11 environment. Run these commands in a terminal.
 git clone https://github.com/glorenz1/atomfab-gym.git
 cd atomfab-gym
 python -m pip install -e ".[notebook]"
-python -m jupyter lab hackathon/challenge.ipynb
+python -m jupyter lab hackathon/starter.ipynb
 ```
 
 If you already have the repository, run the last two commands from its root. The notebook extra includes pandas, JupyterLab, plotting libraries and widgets. Both starter agents run on a CPU without JAX, JAX MD, PyTorch or tblite.
 
 ## Getting started
 
-1. Use **Run All** once with the default settings. For live controls and the download link, run the cells in JupyterLab. Static previews may omit interactive outputs.
-2. In sections 2–3, choose a preset or draw your own targets, protected sites and sensitive sites. **Generate start** fixes a starting layout for training. **Clear start** restores randomized starts. Set the budgets and click **Validate**, then continue from the cell below the editor. Rerunning the editor resets your drawing. To use site lists alone, set `USE_DESIGNER = False`.
-3. In sections 4–6, inspect legal commands and edit the cells marked **EDIT**. The Q learner controls silicon selection, carbon selection and exposure. The hybrid uses greedy spatial decisions and learns exposure.
-4. In sections 7–8, compare repeated trials against the reference controllers. Keep the target, starting conditions, budgets and evaluation panel fixed across policies. Inspect a failure in the replay and explain any trade-off between accuracy, exposure and damage.
-5. In section 9, download **fabrication.zip** before closing the kernel. The temporary paths printed in the example belong to the recorded run.
+Run the defaults once, then change one of the three **EDIT** cells. Use **Run Selected Cell and All Below** from your change. Expand folded code with the ellipsis if you want to inspect it.
+
+1. **Target, section 3.** Choose a preset or draw your own. Hover for site IDs. **Generate start** fixes a training layout and **Clear start** restores randomized starts. Set your budgets, click **Validate**, then run from the cell *below* the editor. Rerunning the editor resets your drawing. To work entirely in code, set `USE_DESIGNER = False`.
+2. **Reward, section 5.** Change the weights or replace `shaped`. Compare it with the sparse completion reward using the same training and evaluation seeds.
+3. **Agent, section 6.** Change `train_agent` or `policy`. The starter learns the silicon atom, neighboring carbon and exposure together. The `exposure` comparison learns only the dose and uses greedy positioning.
+
+Section 2 controls training steps, trial count and seeds. Expand its folded cell for Q-learning parameters, `TRAIN_SEEDS`, the graph planner and `EVAL_MANUAL`. Manual evaluation requires a fixed initial layout. Evaluation otherwise samples starts independently of your training layout.
+
+In sections 7–8, inspect a failure and compare the same episode under a different controller. Download **fabrication.zip** in section 9 before closing the kernel. Static previews may omit widgets and downloads.
+
+## Example run
+
+The default bent trimer uses 1,536 interactions per fit, training seed 17 and evaluation seed 845319. The 16 paired trials included 10 distinct starts. In the first trial, the shaped Q learner moved one silicon atom twice while the other two stayed at sites 2 and 12.
+
+```text
+Occupied sites    [2, 11, 12]  →  [2, 4, 12]  →  [2, 3, 12]
+Exposure used          0               2              4
+                     Start          Exchange        Target
+```
+
+| Controller | Exact builds | Mean accuracy | Trials with damage | Mean exposure | Mean actions |
+|---|---:|---:|---:|---:|---:|
+| Shaped Q learner | 9/16 | 77.1% | 6/16 | 7.75 | 4.25 |
+| Sparse Q learner | 3/16 | 52.1% | 3/16 | 13.81 | 13.56 |
+| Learned exposure | 12/16 | 89.6% | 4/16 | 5.94 | 2.06 |
+| Random | 2/16 | 56.3% | 11/16 | 11.06 | 5.56 |
+| Greedy | 14/16 | 93.8% | 2/16 | 5.75 | 5.75 |
+| Dose-aware | 13/16 | 91.7% | 3/16 | 5.88 | 2.94 |
+
+Greedy completed the most builds in this small sample. The shaped learner finished more often than the sparse learner but caused damage in twice as many trials. These figures describe one synthetic task and seed pair. Compare policies on the same target, difficulty, rates and budgets.
 
 ## Expected submission
 
@@ -41,4 +66,4 @@ python -m pip install -e ".[notebook,physics]"   # Section 10 beam physics and M
 python -m pip install tblite==0.8.0               # GFN1-xTB reference only
 ```
 
-Enable `RUN_IMPACT` for the isolated-silicon investigations. Add `RUN_SWEEPS` for parameter scans or `RUN_REFERENCE` for prescribed impulses and zero-impulse controls. These investigations are optional. Synthetic exposure has no physical time conversion, and graph reachability alone cannot establish experimental stability. See [simulation models and limitations](../docs/scientific-backends.md).
+Expand section 10 and enable `RUN_IMPACT` for the isolated-silicon investigations. Add `RUN_SWEEPS` for parameter scans or `RUN_REFERENCE` for prescribed impulses and zero-impulse controls. These investigations are optional. Synthetic exposure has no physical time conversion, and graph reachability alone cannot establish experimental stability. See [simulation models and limitations](../docs/scientific-backends.md).

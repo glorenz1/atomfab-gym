@@ -40,3 +40,24 @@ def test_notebook_declares_published_experiment(name, digest, evaluation_seed, s
     assert namespace["references"] == controllers
     assert namespace["training_steps"] == steps
     assert namespace["training_seed"] == 17
+
+
+def test_hackathon_starter_is_clean_and_physics_is_opt_in():
+    notebook = json.loads((ROOT / "hackathon" / "starter.ipynb").read_text())
+    assert "widgets" not in notebook["metadata"]
+    cells = notebook["cells"]
+    for cell in cells:
+        if cell["cell_type"] == "code":
+            assert cell["execution_count"] is None and not cell["outputs"]
+            assert "execution" not in cell["metadata"]
+            compile("".join(cell["source"]), cell["id"], "exec")
+
+    lab = next(i for i, cell in enumerate(cells) if cell["id"] == "science")
+    assert cells[lab]["metadata"]["jp-MarkdownHeadingCollapsed"]
+    editable = [cell["id"] for cell in cells[:lab] if "edit-me" in cell["metadata"].get("tags", [])]
+    assert editable == ["designer", "objectives", "learner"]
+    switches = next(cell for cell in cells[lab:] if cell["id"] == "physics-switches")
+    settings = {}
+    exec("".join(switches["source"]), settings)
+    for key in ("RUN_IMPACT", "RUN_SWEEPS", "RUN_REFERENCE"):
+        assert settings[key] is False
