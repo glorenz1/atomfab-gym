@@ -5,7 +5,7 @@ from statistics import NormalDist
 
 import numpy as np
 
-from atomfab_gym.physics.beam_model import ELEMENTARY_CHARGE_C
+from atomfab_gym.physics.beam_model import incident_electrons
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,7 @@ def pair_exposure(info, pair, *, initial_info=None):
                 focus_lab_A=r["command"]["focus_lab_A"], dwell_s=dwell,
                 requested_dwell_s=r["command"].get("requested_dwell_s"),
                 incident_electrons=(None if dwell is None else
-                                    r["nominal_current_pA"] * 1e-12 * dwell / ELEMENTARY_CHARGE_C),
+                                    incident_electrons(r["nominal_current_pA"], dwell)),
                 md_time_fs=r["md_end_fs"] - r["md_start_fs"])
 
 

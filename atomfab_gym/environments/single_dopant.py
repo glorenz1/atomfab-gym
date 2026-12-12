@@ -10,6 +10,7 @@ from atomfab_gym.physics.geometry import Configuration, create_graphene, masses,
 from atomfab_gym.physics.units import FS
 from atomfab_gym.physics.beam_model import BeamModel
 from atomfab_gym.evaluation.rewards import RewardWeights
+from .actions import decode_action
 
 @lru_cache(maxsize=1)
 def _relaxed_specimen():
@@ -179,14 +180,13 @@ class GrapheneBeamEnv(gym.Env):
             raise gym.error.ResetNeeded("Reset before taking an action")
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid beam action {action}")
-        slot, level = divmod(int(action), 3)
+        _, slot, units = decode_action(int(action))
         before = self.distance
         selected = int(self.neighbors[self.si_site, slot])
         atom = int(self.atom_at_site[selected])
         if self.sim.species[atom] != 6:
             raise RuntimeError("Selected neighbor must be carbon")
         mass = float(self.sim.state.mass[atom, 0])
-        units = level + 1
         requested_fluence = units * self.beam.fluence_per_unit_e_A2
         delivered_fluence = requested_fluence
         kicks = self.beam.sample(self.np_random, units, mass, int(self.sim.species[atom]))

@@ -9,6 +9,7 @@ import gymnasium as gym
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from .actions import CompactBeamActions
+from atomfab_gym.agents.dose_planner import exposure_cost
 from atomfab_gym.physics.atomic_motion import MotionConfig
 from .goals import FabricationGoal
 from .research_config import FabricationConfig, Specimen
@@ -195,13 +196,17 @@ def choose_action(env, controller, rng):
     if base.mode in RATE_MODES and controller == "dose_aware":
         from atomfab_gym.simulation.literature_backend import dose_aware_action
         return dose_aware_action(env)
-    legal = np.flatnonzero(env.legal_action_mask())
+    if controller not in ("random", "greedy", "dose_aware"):
+        raise ValueError("Choose random, greedy or dose_aware")
+    if controller == "random":
+        legal = np.flatnonzero(env.legal_action_mask())
+    else:
+        table = env._commands()
+        legal = np.flatnonzero(table[:, 0] >= 0)
     if not len(legal):
         raise ValueError("No structurally legal actions")
     if controller == "random":
         return int(rng.choice(legal))
-    if controller not in ("greedy", "dose_aware"):
-        raise ValueError("Choose random, greedy or dose_aware")
     ids = np.flatnonzero(base.species == 14)
     sites = base.structure.site[ids]
     goals = base.goals
@@ -209,7 +214,6 @@ def choose_action(env, controller, rng):
         costs = [base.graph_hops[np.ix_(s, g.si_sites)] for g in goals]
         return min(m[linear_sum_assignment(m)].sum() for m in costs)
     baseline = distance(sites)
-    table = env._commands()
     alternatives = {}
     for idx in legal:
         atom, dest, _, _ = table[idx]
@@ -236,7 +240,7 @@ def choose_action(env, controller, rng):
             law = base.config.rates
             other = [v for (a,b),v in alternatives.items() if a == atom and b != dest]
             progress = law.exchange[level] * gain + law.unintended[level] * (np.mean(other) if other else 0)
-            cost = dose + .7 + 22*law.damage[level] + 2*law.unintended[level]
+            cost = exposure_cost(dose, law.damage[level], law.unintended[level])
             score = (progress/cost, gain)
         scores.append((*score, -int(idx)))
     return -max(scores)[-1]

@@ -1,5 +1,4 @@
 """Algorithm-independent Gymnasium environment for a configurable C/Si graphene specimen."""
-from atomfab_gym.evaluation.provenance import INTERACTING, HYBRID_MODES, RATE_MODES
 
 from copy import deepcopy
 from collections import UserDict
@@ -13,12 +12,28 @@ from atomfab_gym.physics.atomic_motion import AtomicMotion
 from .goals import FabricationGoal, goal_metrics
 from atomfab_gym.physics.guided_exchange import tilted_path
 from atomfab_gym.physics.impact_motion import recoil_schedule, apply_recorded_impulse
-from atomfab_gym.evaluation.provenance import frame_dynamics, backend_capabilities
+from atomfab_gym.evaluation.provenance import (
+    BEAM_MODES, HYBRID_MODES, INTERACTING, LEDGER_KEYS, RATE_MODES, backend_capabilities, frame_dynamics,
+)
 from atomfab_gym.physics.probe import beam_coordinates, unit_axis
 from .observations import ObservationModel
 from .research_config import FabricationConfig
 from atomfab_gym.evaluation.structural_analysis import analyze, changes, classify_endpoint, defect_atoms, sheet_translation, ActionIntegrity
 from .lattice import Lattice
+
+
+_UNSUPPORTED_EVENTS = {
+    "unsupported collision response", "unsupported experimental action", "experimental realization failed",
+    "unsupported Putting Dune action", "Putting Dune realization failed",
+    "unsupported literature action", "literature realization failed",
+}
+_EXCHANGE_LABELS = {
+    **dict.fromkeys(HYBRID_MODES, "Rate-sampled exchange with atomistic relaxation"),
+    "literature_beam_v1": "verified literature-rate product",
+    "putting_dune": "verified prior-sampled product",
+    "beam_surrogate": "surrogate verified product",
+    "experimental_stem": "verified experimental-model product",
+}
 
 
 class AtomicFabricationEnv(gym.Env):
@@ -76,7 +91,7 @@ class AtomicFabricationEnv(gym.Env):
         if seed is not None:
             self.action_space.seed(seed)
         options = options or {}
-        if self.mode in ("beam_surrogate", "experimental_stem", "putting_dune", *RATE_MODES):
+        if self.mode in LEDGER_KEYS:
             self.beam_keV = float(options.get("beam_keV", self.config.motion.beam_keV))
             if not np.isfinite(self.beam_keV) or self.beam_keV <= 0:
                 raise ValueError("Positive finite beam energy required")
@@ -136,7 +151,7 @@ class AtomicFabricationEnv(gym.Env):
         self.structure = self._structure_at(self.md["unwrapped"])
         if self.structure.collision:
             raise ValueError("Starting geometry contains an atomic collision")
-        if declared is None or self.mode in ("fast", "guided_motion", "beam_surrogate", "experimental_stem", "putting_dune", *RATE_MODES):
+        if declared is None or self.mode in ("fast", "guided_motion", *LEDGER_KEYS):
             if not self.structure.intact or not np.array_equal(self.structure.site, reference):
                 raise ValueError("Starting geometry must resolve to its intact graphene reference graph")
         self.initial_sites = reference.copy()
@@ -170,7 +185,7 @@ class AtomicFabricationEnv(gym.Env):
             else n * n
         )
         self.feasibility = [g.validate(l, self.species, reference, bound) for g in self.goals]
-        if self.mode in ("beam_surrogate","experimental_stem", "putting_dune", *RATE_MODES) and any(g.min_time_fs or g.maintain for g in self.goals):
+        if self.mode in LEDGER_KEYS and any(g.min_time_fs or g.maintain for g in self.goals):
             raise ValueError("Continuous-time stability objectives require an MD backend")
         if self.mode == "fast" and any(
             g.min_time_fs or g.buckling or g.positions or g.offsets for g in self.goals
@@ -195,7 +210,7 @@ class AtomicFabricationEnv(gym.Env):
             self.terminal_damage_product = None
         self.steps = self.exposure = self.damage = self.synthetic_damage = 0
         self.total_reward = self.work = self.impulse_work = self.effort = 0.0
-        self.energy_transfers = (None if self.mode in ("fast","beam_surrogate","experimental_stem", "putting_dune", *RATE_MODES) else
+        self.energy_transfers = (None if self.mode in ("fast", *LEDGER_KEYS) else
                                  dict(bath_heat_eV=0.0, guide_protocol_eV=0.0, direct_work_eV=0.0))
         self.damaged = self._damaged_atoms()
         self.frames = []
@@ -329,12 +344,6 @@ class AtomicFabricationEnv(gym.Env):
             from atomfab_gym.simulation.literature_backend import applicability
             reason = applicability(self)
             info.update(literature_applicability_reason=reason, modeled_knock_on_events=self.modeled_knock_on)
-            if self.config.relative_beam and self.config.observation != "image":
-                ids = np.flatnonzero(self.species == 14)
-                supported = self.structure.graph[ids].any(axis=0) if reason is None else np.zeros(len(self.species),bool)
-                if self.mode == INTERACTING:
-                    supported &= self.species == 6
-                info["model_anchor_mask"] = supported & self.legal_action_mask()
         if self.mode == "impact_motion":
             info["force_backend"] = self.config.motion.potential
         if self.mode == "putting_dune":
@@ -374,22 +383,29 @@ class AtomicFabricationEnv(gym.Env):
             info["remaining_dwell_s"] = max(0., self.config.exposure_budget - self.exposure) * self.config.probe.dwell_s_per_unit
             if self.config.observation != "image":
                 info["anchor_mask"] = self.legal_action_mask()
+                if self.mode in RATE_MODES:
+                    ids = np.flatnonzero(self.species == 14)
+                    supported = self.structure.graph[ids].any(axis=0)
+                    if self.mode == INTERACTING:
+                        supported &= self.species == 6
+                    applicable = info["literature_applicability_reason"] is None
+                    info["model_anchor_mask"] = supported & info["anchor_mask"] & applicable
         return info
 
     def legal_action_mask(self):
         if self.config.observation == "image":
             raise ValueError("Use raster observations without a privileged legality mask")
-        if self.mode == "direct_force":
-            return ~self.locked & (not self._done)
-        if self.config.relative_beam is not None:
+        if self.mode == "direct_force" or self.config.relative_beam is not None:
             return ~self.locked & (not self._done)
         return self._mask()
+
+    def _affordable_doses(self):
+        return np.asarray(self.config.dose_levels) <= self.config.exposure_budget - self.exposure
 
     def _mask(self):
         if self.mode == "unbiased_md":
             return np.array([not self._done])
         n = len(self.species)
-        possible = np.zeros((n, len(self.aims)), bool)
         s = self.structure
         if self.mode == "impact_motion":
             # Each physical focus has a unique nominal target. The sampled probe
@@ -407,19 +423,19 @@ class AtomicFabricationEnv(gym.Env):
                 possible[nearest, np.arange(len(self.aims)), i] = True
             possible[self.locked] = False
             possible[:, self.initial_sites[self.locked]] = False
-        elif s.intact:
-            inv = np.argsort(s.site)
-            possible[:, :n] = (
-                self.lattice.adj[s.site] & (self.species == 14)[:, None] & (self.species[inv] == 6)[None, :]
-            )
-            possible[self.locked] = False
-            possible[:, s.site[self.locked]] = False
-            if self.mode == "guided_motion":
-                possible[s.coordination != 3] = False
-        dose = np.array(self.config.dose_levels) <= self.config.exposure_budget - self.exposure
-        if self.mode != "impact_motion":
+        else:
+            possible = np.zeros((n, len(self.aims)), bool)
+            if s.intact:
+                inv = np.argsort(s.site)
+                possible[:, :n] = (
+                    self.lattice.adj[s.site] & (self.species == 14)[:, None] & (self.species[inv] == 6)[None, :]
+                )
+                possible[self.locked] = False
+                possible[:, s.site[self.locked]] = False
+                if self.mode == "guided_motion":
+                    possible[s.coordination != 3] = False
             possible = np.broadcast_to(possible[:, :, None], (*possible.shape, self.action_space.nvec[3]))
-        return possible[:, :, None, :] & dose[None, None, :, None] & (not self._done)
+        return possible[:, :, None, :] & self._affordable_doses()[None, None, :, None] & (not self._done)
 
     def is_relative_beam_action_legal(self, action):
         """Check the whole command, including its displaced focus, without drawing an event."""
@@ -617,7 +633,8 @@ class AtomicFabricationEnv(gym.Env):
                 tick = next_tick
             self._advance(cfg.impact_steps - tick, "Unbiased impact MD")
         else:
-            carbon = int(np.argsort(self.structure.site)[cmd["aim"]])
+            occupants = np.argsort(self.structure.site)
+            carbon = int(occupants[cmd["aim"]])
             if self.mode == "fast":
                 rates = c.sensitive_rates if cmd["aim"] in c.sensitive_sites else c.rates
                 outcome = rates.draw(self.np_random, cmd["level"])
@@ -628,7 +645,7 @@ class AtomicFabricationEnv(gym.Env):
                     if not len(alternatives):
                         outcome = "miss"
                     else:
-                        carbon = int(np.argsort(self.structure.site)[self.np_random.choice(alternatives)])
+                        carbon = int(occupants[self.np_random.choice(alternatives)])
                 if outcome in ("exchange", "unintended"):
                     pair = [a, carbon]
                     x = self.md["unwrapped"].copy()
@@ -659,14 +676,47 @@ class AtomicFabricationEnv(gym.Env):
     def step(self, action):
         if self._done:
             raise gym.error.ResetNeeded("Reset before stepping")
-        c = self.config
-        original = self.structure
-        old = self.md
-        self.action_integrity = ActionIntegrity(original.graph)
-        self.action_origin = old["unwrapped"]
+        original, old = self.structure, self.md
+        previous_metrics, past_effort = self.metrics, self.effort
+        start_frames, past_damage = len(self.frames), self.damage_used
+
+        backend_event, failure = self._apply_action(action)
+        unsupported = backend_event in _UNSUPPORTED_EVENTS
+        dose = self._charge_exposure(backend_event)
+        report = self._update_structure(original, old, backend_event)
+        damage_increment = self.damage_used - past_damage
+        success, components = self._reward(
+            previous_metrics, original, report, dose, self.effort - past_effort, damage_increment, unsupported
+        )
+        reward = sum(components.values())
+        self.total_reward += reward
+        terminated, truncated, reason = self._episode_end(success, backend_event)
+        self._done = terminated or truncated
+
+        outcome = self._endpoint(original, old, report, success, backend_event)
+        from atomfab_gym.evaluation.receipts import action_receipt
+        integrity = self.action_integrity.result(self.damaged, complete=not self.unsafe, final_graph=self.structure.graph)
+        receipt = action_receipt(
+            self, self.command, original, old, backend_event, outcome, dose, reason, terminated, truncated,
+            self._requested_exposure(action), integrity, damage_increment,
+        )
+        entry = dict(action_receipt=receipt, event=self.last_event, failure=failure, reward=reward,
+                     terminated=terminated, truncated=truncated, structural_event=outcome)
+        if self.record:
+            if len(self.frames) == start_frames:
+                phase = "No actuation" if self.command is None else "Last finite state"
+                self._append(self.md, phase, self.command, self.zero)
+            self.frames[-1].update(entry, success=success, changes=report)
+        self.commands.append(dict(command=self.command, **entry, components=components, termination_reason=reason))
+        self.last_observation = self.obs_model.observe(self)
+        info = self._step_info(success, report, unsupported)
+        return self.last_observation, reward, terminated, truncated, info
+
+    def _apply_action(self, action):
+        """Start the verification window and retain the backend event before structural classification."""
+        self.action_integrity = ActionIntegrity(self.structure.graph)
+        self.action_origin = self.md["unwrapped"]
         self.peak_displacement = np.zeros(len(self.species))
-        previous = min(self.metrics, key=c.rewards.loss)
-        past_effort = self.effort
         self.zero = np.zeros_like(self.md["unwrapped"])
         self.hold_ok = np.ones(len(self.goals), bool)
         self.prehold_site = None
@@ -679,43 +729,55 @@ class AtomicFabricationEnv(gym.Env):
             failure = str(err)
         self.command = cmd
         self.steps += 1
-        start_frames = len(self.frames)
-        dose = 0 if cmd is None else cmd["dose"]
         if cmd is None:
-            event = "invalid"
-        else:
-            self.selected = cmd.get("atom", self.selected)
-            try:
-                event = self._perform(cmd)
-            except (FloatingPointError, OverflowError, ValueError) as err:
-                event = "unstable"
-                failure = str(err)
-                self.unsafe = failure
-        backend_event = event
-        unsupported = event in ("unsupported collision response", "unsupported experimental action", "experimental realization failed", "unsupported Putting Dune action", "Putting Dune realization failed")
-        modeled = event == "modeled knock-on"
-        if self.mode in RATE_MODES and cmd is not None:
-            unsupported |= event in ("unsupported literature action", "literature realization failed")
-            dose = cmd.get("literature", {}).get("delivered_s", 0.) / c.probe.dwell_s_per_unit
-            self.modeled_knock_on += int(modeled)
-        abstention_reason = event if unsupported else None
-        if event in ("unsupported experimental action","unsupported Putting Dune action"):
-            ledger = cmd.get("experimental", cmd.get("putting_dune", {}))
-            if not ledger.get("delivered_s"):
+            return "invalid", failure
+        self.selected = cmd.get("atom", self.selected)
+        try:
+            return self._perform(cmd), None
+        except (FloatingPointError, OverflowError, ValueError) as err:
+            self.unsafe = str(err)
+            return "unstable", self.unsafe
+
+    def _charge_exposure(self, event):
+        """Charge delivered exposure, which can differ from the requested dwell."""
+        cmd = self.command
+        if cmd is None:
+            return 0
+        dose = cmd["dose"]
+        if self.mode in RATE_MODES:
+            dose = cmd.get("literature", {}).get("delivered_s", 0.) / self.config.probe.dwell_s_per_unit
+        elif event in ("unsupported experimental action", "unsupported Putting Dune action"):
+            if not cmd.get(LEDGER_KEYS[self.mode], {}).get("delivered_s"):
                 dose = 0
         self.exposure += dose
-        if cmd is not None:
-            self.history[:-1] = self.history[1:]
-            vector = (*cmd["offset_A"], 0) if "offset_A" in cmd else cmd.get("vector", (0, 0, 0))
-            self.history[-1] = [
-                1,
-                cmd.get("atom", -1),
-                cmd.get("aim", -1),
-                dose,
-                cmd.get("direction", -1),
-                *vector,
-                cmd.get("steps", 0),
-            ]
+        self.history[:-1] = self.history[1:]
+        vector = (*cmd["offset_A"], 0) if "offset_A" in cmd else cmd.get("vector", (0, 0, 0))
+        self.history[-1] = [
+            1, cmd.get("atom", -1), cmd.get("aim", -1), dose, cmd.get("direction", -1), *vector, cmd.get("steps", 0),
+        ]
+        return dose
+
+    def _requested_exposure(self, action):
+        """Retain the requested dose for receipts even if the command was rejected."""
+        if self.command is not None:
+            return self.command["dose"]
+        c = self.config
+        try:
+            if c.relative_beam is not None and isinstance(action, dict):
+                value = np.asarray(action.get("dwell_s"))
+                if value.shape == () and value.dtype.kind in "fiu" and np.isfinite(value) and value >= 0:
+                    requested = float(value) / c.probe.dwell_s_per_unit
+                    return requested if np.isfinite(requested) else None
+            else:
+                arr = np.asarray(action)
+                if arr.shape == (4,) and arr.dtype.kind in "iu" and 0 <= arr[2] < len(c.dose_levels):
+                    return c.dose_levels[int(arr[2])]
+        except (TypeError, ValueError):
+            return None
+        return None
+
+    def _update_structure(self, original, old, event):
+        """Separate sampled events from verified exchanges and persistent damage."""
         self.structure = self._structure_at(self.md["unwrapped"], self.reference_graph)
         report = changes(
             original, self.structure, self.species, old["unwrapped"], self.md["unwrapped"], self.lattice
@@ -733,93 +795,90 @@ class AtomicFabricationEnv(gym.Env):
         new_damage = bool(damaged - self.damaged or self.unsafe == "collision")
         self.damaged = damaged
         self.damage += int(new_damage)
-        synthetic = event == "synthetic damage"
-        self.synthetic_damage += int(synthetic)
+        self.synthetic_damage += int(event == "synthetic damage")
+        self.modeled_knock_on += int(event == "modeled knock-on")
         self.metrics = self._metrics(self.structure, self.md)
-        protected = not self.metrics[0]["protected_ok"]
         if self.unsafe:
             event = "unstable"
             report["exchanges"] = []
-        elif protected:
+        elif not self.metrics[0]["protected_ok"]:
             event = "protected site changed"
         elif report["exchanges"]:
-            event = {**dict.fromkeys(HYBRID_MODES, "Rate-sampled exchange with atomistic relaxation"), "literature_beam_v1":"verified literature-rate product","putting_dune":"verified prior-sampled product","beam_surrogate":"surrogate verified product", "experimental_stem":"verified experimental-model product"}.get(self.mode,"verified reciprocal exchange")
+            event = _EXCHANGE_LABELS.get(self.mode, "verified reciprocal exchange")
         elif new_damage:
             event = "atomistic damage"
+        self.last_event = event
         for j, g in enumerate(self.goals):
             if g.maintain:
                 self.maintained[j] &= self._geometry_ok(g, self.structure, self.md)
-        accepted = [
-            m["satisfied"] and self.hold_ok[j] and (not self.goals[j].maintain or self.maintained[j])
-            for j, m in enumerate(self.metrics)
-        ]
-        success = bool(
-            not unsupported and any(accepted) and cmd is not None and not (self.unsafe or new_damage or synthetic or modeled or protected)
-        )
-        picked = next(
-            (m for m, accepted_goal in zip(self.metrics, accepted) if accepted_goal),
-            min(self.metrics, key=c.rewards.loss),
-        )
-        components = c.rewards.components(
-            previous,
-            picked,
-            valid=self.structure.intact,
-            complete=success,
-            restored=(not original.intact and self.structure.intact),
-            exchanges=len(report["exchanges"]),
-            unstable=bool(self.unsafe or protected),
-            dose=dose,
-            damage=int(new_damage or synthetic or modeled),
-            invalid=cmd is None,
-            effort=(self.effort - past_effort),
-        )
+        return report
+
+    def _reward(self, previous_metrics, original, report, dose, effort, damage_increment, unsupported):
+        c = self.config
+        picked = next((
+            m for j, m in enumerate(self.metrics)
+            if m["satisfied"] and self.hold_ok[j] and (not self.goals[j].maintain or self.maintained[j])
+        ), None)
+        invalid = self.command is None
+        unstable = bool(self.unsafe or not self.metrics[0]["protected_ok"])
+        damage = int(bool(damage_increment))
+        success = picked is not None and not (invalid or unsupported or unstable or damage)
         if c.reward_profile == "progress_v1":
-            trustworthy = bool(cmd is not None and not (unsupported or self.unsafe or protected or damaged
-                                or synthetic or modeled or self.structure.collision) and self.structure.intact)
+            trustworthy = bool(
+                self.structure.intact and not (invalid or unsupported or unstable or self.damaged
+                                               or damage or self.structure.collision)
+            )
             if self.mode == "guided_motion":
                 trustworthy &= self.prehold_site is not None
             success &= trustworthy
             distance = min(m["hops"] for m in self.metrics)
             components = c.rewards.progress_components(
                 self.progress_anchor, distance, accepted=trustworthy, complete=success, exposure=dose,
-                damage=int(new_damage or synthetic or modeled), invalid=cmd is None or unsupported or bool(self.unsafe))
+                damage=damage, invalid=invalid or unsupported or bool(self.unsafe),
+            )
             if trustworthy:
                 self.progress_anchor = distance
-        reward = sum(components.values())
-        self.total_reward += reward
-        self.last_event = event
-        terminated = bool(
-            success or self.unsafe or protected or modeled or self.damage_used >= c.damage_limit
-        )
-        depleted = self.mode in (
-            *RATE_MODES,
-            "beam_surrogate",
-            "experimental_stem",
-            "putting_dune",
-            "fast",
-            "guided_motion",
-            "impact_motion",
-        ) and c.exposure_budget - self.exposure < c.minimum_exposure * (1 - 1e-13)
-        blocked = (c.reward_profile == "progress_v1" and self.mode in ("fast","guided_motion","putting_dune")
-                   and not (terminated or depleted or unsupported) and not self._mask().any())
-        truncated = bool(not terminated and (self.steps >= c.episode_steps or depleted or unsupported or blocked))
-        self._done = terminated or truncated
-        reason = None
-        if terminated:
-            reason = self.unsafe or ("modeled knock-on" if modeled else "protected site changed" if protected else "goal complete" if success else "damage limit")
-        elif truncated:
-            if unsupported:
-                reason = abstention_reason
-            elif depleted:
-                reason = "exposure budget"
-            elif blocked:
-                reason = "no legal actions at verified geometry" if self.structure.intact else "unverified geometry"
-            else:
-                reason = "action limit"
+        else:
+            if picked is None:
+                picked = min(self.metrics, key=c.rewards.loss)
+            components = c.rewards.components(
+                min(previous_metrics, key=c.rewards.loss), picked, valid=self.structure.intact, complete=success,
+                restored=not original.intact and self.structure.intact, exchanges=len(report["exchanges"]),
+                unstable=unstable, dose=dose, damage=damage, invalid=invalid, effort=effort,
+            )
+        return success, components
+
+    def _episode_end(self, success, backend_event):
+        """Terminal outcomes take precedence over abstentions and budget limits."""
+        c = self.config
+        if self.unsafe:
+            return True, False, self.unsafe
+        if backend_event == "modeled knock-on":
+            return True, False, "modeled knock-on"
+        if not self.metrics[0]["protected_ok"]:
+            return True, False, "protected site changed"
+        if success:
+            return True, False, "goal complete"
+        if self.damage_used >= c.damage_limit:
+            return True, False, "damage limit"
+        if backend_event in _UNSUPPORTED_EVENTS:
+            return False, True, backend_event
+        if self.mode in BEAM_MODES and c.exposure_budget - self.exposure < c.minimum_exposure * (1 - 1e-13):
+            return False, True, "exposure budget"
+        if (c.reward_profile == "progress_v1" and self.mode in ("fast", "guided_motion", "putting_dune")
+                and not self._mask().any()):
+            return False, True, "no legal actions at verified geometry" if self.structure.intact else "unverified geometry"
+        if self.steps >= c.episode_steps:
+            return False, True, "action limit"
+        return False, False, None
+
+    def _endpoint(self, original, old, report, success, backend_event):
+        c = self.config
+        modeled = backend_event == "modeled knock-on"
         outcome = classify_endpoint(self.lattice, self.species, self.initial_sites, original, self.structure,
-                                    old, self.md, report, damaged, peak_displacement=self.peak_displacement,
+                                    old, self.md, report, self.damaged, peak_displacement=self.peak_displacement,
                                     unsafe=self.unsafe, success=success, synthetic=self.mode == "fast",
-                                    synthetic_damage=synthetic)
+                                    synthetic_damage=backend_event == "synthetic damage")
         if self.mode == "putting_dune":
             outcome["source"] = "Putting Dune " + c.dune_release + " rate model; simulated realization"
         if self.mode == "experimental_stem":
@@ -832,122 +891,99 @@ class AtomicFabricationEnv(gym.Env):
             outcome.update(source="hybrid terminal product", atomistic_damage_product_known=product["verified"],
                            damage_classification=product["classification"], observation_scope="last intact specimen",
                            terminal_vacant_site_ids=product.get("vacant_sites", []))
-        from atomfab_gym.evaluation.receipts import action_receipt
-        requested = None if cmd is None else cmd["dose"]
-        if cmd is None and c.relative_beam is not None and isinstance(action, dict):
-            try:
-                value = np.asarray(action.get("dwell_s"))
-            except (TypeError, ValueError):
-                value = np.asarray(None)
-            if value.shape == () and value.dtype.kind in "fiu" and np.isfinite(value) and value >= 0:
-                requested = float(value) / c.probe.dwell_s_per_unit
-                if not np.isfinite(requested):
-                    requested = None
-        elif cmd is None:
-            try:
-                arr = np.asarray(action)
-            except (ValueError, TypeError):
-                arr = np.asarray([])
-            if arr.shape == (4,) and arr.dtype.kind in "iu" and 0 <= arr[2] < len(c.dose_levels):
-                requested = c.dose_levels[int(arr[2])]
-        integrity = self.action_integrity.result(damaged, complete=not self.unsafe, final_graph=self.structure.graph)
-        receipt = action_receipt(self, cmd, original, old, backend_event, outcome, dose, reason,
-                                 terminated, truncated, requested, integrity, int(new_damage) + int(synthetic) + int(modeled))
-        if self.record:
-            if len(self.frames) == start_frames:
-                self._append(
-                    self.md, "No actuation" if cmd is None else "Last finite state", cmd, self.zero
-                )
-            self.frames[-1].update(
-                event=event, failure=failure, reward=reward, success=success, changes=report,
-                terminated=terminated, truncated=truncated, structural_event=outcome, action_receipt=receipt
-            )
-        self.commands.append(
-            dict(command=cmd, action_receipt=receipt, event=event, failure=failure, components=components, reward=reward,
-                 terminated=terminated, truncated=truncated, structural_event=outcome, termination_reason=reason)
-        )
-        self.last_observation = self.obs_model.observe(self)
+        return outcome
+
+    def _step_info(self, success, report, unsupported):
+        """Expose observable diagnostics without leaking hidden events to image policies."""
         info = self._info(success)
-        if self.mode == "putting_dune":
-            ledger = (cmd or {}).get("putting_dune")
-            info.update(response_supported=ledger["supported"] if ledger else None,
-                        putting_dune_outcome=deepcopy(ledger) if c.observation!="image" else None)
-        if self.mode == "experimental_stem":
-            ledger = (cmd or {}).get("experimental")
-            info.update(response_supported=ledger["supported"] if ledger else None,
-                        experimental_outcome=deepcopy(ledger) if c.observation!="image" else None)
-        if self.mode == "beam_surrogate":
-            ledger = (cmd or {}).get("surrogate")
+        entry = self.commands[-1]
+        cmd = self.command
+        outcome = entry["structural_event"]
+        image = self.config.observation == "image"
+        key = LEDGER_KEYS.get(self.mode)
+        ledger = (cmd or {}).get(key)
+        if self.mode in ("putting_dune", "experimental_stem"):
+            info["response_supported"] = ledger["supported"] if ledger else None
+            info[key + "_outcome"] = UserDict(deepcopy(ledger)) if ledger is not None and not image else None
+        elif self.mode == "beam_surrogate":
             info["response_supported"] = None if ledger is None else all(hit["supported"] for hit in ledger["events"])
             info["state_scope"] = "last accepted state before unresolved collision" if unsupported else "surrogate endpoint"
-        if self.mode in HYBRID_MODES and modeled and c.observation != "image":
-            info["terminal_damage_product"] = deepcopy(self.terminal_damage_product)
-        if c.observation != "image":
-            info.update(action_receipt=UserDict(deepcopy(receipt)), changes=report, reward_components=components, failure=failure,
-                        structural_event=deepcopy(outcome), selected_action=deepcopy(cmd) if cmd else {}, termination_reason=reason)
-            for key in ("exchange_success", "topology_valid", "structural_damage", "goal_complete", "numerically_stable"):
-                info[key] = outcome[key]
-        else:
+        info["termination_reason"] = entry["termination_reason"]
+        if image:
             info["event"] = "invalid" if cmd is None else "observation acquired"
-            info["selected_action"] = {k:v for k,v in cmd.items() if k not in ("impulses", "surrogate", "experimental","putting_dune","literature")} if cmd else {}
-            info["termination_reason"] = ("goal complete" if success else "episode terminated") if terminated else reason
-        if terminated or truncated:
-            summary = dict(mode=self.mode, steps=self.steps, exposure=self.exposure,
-                           termination_reason=reason, goal_complete=success, damage_used=info["damage_used"],
-                           exchange_success=outcome["exchange_success"], topology_valid=outcome["topology_valid"],
-                           structural_damage=outcome["structural_damage"], numerically_stable=outcome["numerically_stable"],
-                           final_event_types=outcome["types"], unassigned_sites=int(np.sum(self.structure.site < 0)),
-                           verified_exchanges=sum(len(entry.get("structural_event", {}).get("atoms_by_type", {})
-                                                        .get("verified_exchange", [])) // 2 for entry in self.commands),
-                           synthetic_damage_events=self.synthetic_damage, atomistic_damage_events=self.damage)
-            if self.mode in RATE_MODES:
-                ledgers = [(e["command"] or {}).get("literature", {}) for e in self.commands]
-                events = [hit for ledger in ledgers for hit in ledger.get("events", ())]
-                summary.update(
-                    modeled_knock_on_events=self.modeled_knock_on,
-                    verified_exchanges=sum(hit["type"] == "exchange" and hit["realized"] is True for hit in events),
-                    delivered_beam_s=sum(ledger.get("delivered_s", 0.) for ledger in ledgers),
-                    incident_electrons=sum(ledger.get("incident_electrons", 0.) for ledger in ledgers),
-                    realization_failures=sum(hit["realized"] is False for hit in events),
-                )
-            if self.mode == "putting_dune":
-                ledgers = [(e["command"] or {}).get("putting_dune", {}) for e in self.commands]
-                summary.update(delivered_beam_s=sum(x.get("delivered_s",0) for x in ledgers),
-                               sampled_hops=sum(len(x.get("events",())) for x in ledgers),
-                               realization_failures=sum(x.get("realization_success") is False for x in ledgers),
-                               rate_source=c.dune_release, physical_damage_probability=None)
-            if self.mode == "experimental_stem":
-                ledgers=[(e["command"] or {}).get("experimental",{}) for e in self.commands]
-                summary.update(delivered_beam_s=sum(x.get("delivered_s",0) for x in ledgers),
-                               expected_electrons=sum(x.get("incident_electrons",0) for x in ledgers),
-                               backend_version=self.stem_model.version, physical_damage_probability=None,
-                               realization_failures=sum(x.get("realization_success") is False for x in ledgers))
-            if self.mode == "beam_surrogate":
-                ledgers = [(item["command"] or {}).get("surrogate", {}) for item in self.commands]
-                summary.update(backend_version=self.beam_model.version,
-                               delivered_beam_s=sum(entry.get("delivered_s", 0) for entry in ledgers),
-                               expected_electrons=sum(entry.get("expected_electrons", 0) for entry in ledgers),
-                               collisions=sum(len(entry.get("events", ())) for entry in ledgers),
-                               response_censored=unsupported)
-            self.commands[-1]["episode_summary"] = summary
+            info["selected_action"] = {k: v for k, v in (cmd or {}).items()
+                                       if k != "impulses" and k not in LEDGER_KEYS.values()}
+            if entry["terminated"]:
+                info["termination_reason"] = "goal complete" if success else "episode terminated"
+        else:
+            if self.mode in HYBRID_MODES and outcome["modeled_knock_on"]:
+                info["terminal_damage_product"] = deepcopy(self.terminal_damage_product)
+            info.update(action_receipt=UserDict(deepcopy(entry["action_receipt"])), changes=report,
+                        reward_components=entry["components"], failure=entry["failure"],
+                        structural_event=deepcopy(outcome), selected_action=deepcopy(cmd) if cmd else {})
+            for field in ("exchange_success", "topology_valid", "structural_damage", "goal_complete", "numerically_stable"):
+                info[field] = outcome[field]
+            # Gymnasium stacks plain dicts recursively, conflating missing ledger entries with zero.
+            if key in info["selected_action"]:
+                info["selected_action"][key] = UserDict(info["selected_action"][key])
+            if info.get("response_supported") is None:
+                info.pop("response_supported", None)
+        if self._done:
+            summary = self._episode_summary(success, unsupported)
+            entry["episode_summary"] = summary
             if self.record:
                 self.frames[-1]["episode_summary"] = deepcopy(summary)
-            if c.observation != "image":
-                info["episode_summary"] = deepcopy(summary)
+            if image:
+                fields = ("mode", "steps", "exposure", "goal_complete", "damage_used", "termination_reason")
+                info["episode_summary"] = {k: info[k] for k in fields}
             else:
-                info["episode_summary"] = {k: info[k] for k in ("mode", "steps", "exposure", "goal_complete", "damage_used", "termination_reason")}
-        # Nullable/variable-length event ledgers are one object per environment.
-        # Gymnasium recursively stacks plain dicts and otherwise conflates None with zero.
-        if c.observation != "image":
-            for key in ("putting_dune_outcome", "experimental_outcome"):
-                if isinstance(info.get(key), dict):
-                    info[key] = UserDict(info[key])
-            for key in ("putting_dune", "experimental", "surrogate", "literature"):
-                if key in info["selected_action"]:
-                    info["selected_action"][key] = UserDict(info["selected_action"][key])
-            if "response_supported" in info and info["response_supported"] is None:
-                del info["response_supported"]
-        return self.last_observation, reward, terminated, truncated, info
+                info["episode_summary"] = deepcopy(summary)
+        return info
+
+    def _episode_summary(self, success, unsupported):
+        last = self.commands[-1]
+        outcome = last["structural_event"]
+        summary = dict(
+            mode=self.mode, steps=self.steps, exposure=self.exposure, termination_reason=last["termination_reason"],
+            goal_complete=success, damage_used=self.damage_used, exchange_success=outcome["exchange_success"],
+            topology_valid=outcome["topology_valid"], structural_damage=outcome["structural_damage"],
+            numerically_stable=outcome["numerically_stable"], final_event_types=outcome["types"],
+            unassigned_sites=int(np.sum(self.structure.site < 0)), synthetic_damage_events=self.synthetic_damage,
+            atomistic_damage_events=self.damage,
+        )
+        if self.mode not in RATE_MODES:
+            summary["verified_exchanges"] = sum(
+                len(entry.get("structural_event", {}).get("atoms_by_type", {}).get("verified_exchange", [])) // 2
+                for entry in self.commands
+            )
+        if self.mode not in LEDGER_KEYS:
+            return summary
+        key = LEDGER_KEYS[self.mode]
+        ledgers = [(entry["command"] or {}).get(key, {}) for entry in self.commands]
+        summary["delivered_beam_s"] = sum(x.get("delivered_s", 0.) for x in ledgers)
+        if self.mode in RATE_MODES:
+            events = [hit for ledger in ledgers for hit in ledger.get("events", ())]
+            summary.update(
+                modeled_knock_on_events=self.modeled_knock_on,
+                verified_exchanges=sum(hit["type"] == "exchange" and hit["realized"] is True for hit in events),
+                incident_electrons=sum(x.get("incident_electrons", 0.) for x in ledgers),
+                realization_failures=sum(hit["realized"] is False for hit in events),
+            )
+        elif self.mode == "beam_surrogate":
+            summary.update(backend_version=self.beam_model.version,
+                           expected_electrons=sum(x.get("expected_electrons", 0) for x in ledgers),
+                           collisions=sum(len(x.get("events", ())) for x in ledgers),
+                           response_censored=unsupported)
+        else:
+            summary.update(physical_damage_probability=None,
+                           realization_failures=sum(x.get("realization_success") is False for x in ledgers))
+            if self.mode == "putting_dune":
+                summary.update(sampled_hops=sum(len(x.get("events", ())) for x in ledgers),
+                               rate_source=self.config.dune_release)
+            else:
+                summary.update(expected_electrons=sum(x.get("incident_electrons", 0) for x in ledgers),
+                               backend_version=self.stem_model.version)
+        return summary
 
     def render(self):
         try:

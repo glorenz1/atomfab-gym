@@ -2,13 +2,13 @@
 
 from dataclasses import dataclass
 import numpy as np
-from scipy.constants import elementary_charge
+from atomfab_gym.physics.beam_model import incident_electrons
 
 
 def electrons(current_pA, seconds):
     if not np.isfinite([current_pA, seconds]).all() or min(current_pA, seconds) < 0:
         raise ValueError("Invalid exposure")
-    return float(current_pA * 1e-12 * seconds / elementary_charge)
+    return float(incident_electrons(current_pA, seconds))
 
 
 def competing(rates, seconds):

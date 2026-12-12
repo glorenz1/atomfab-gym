@@ -1,7 +1,6 @@
 """Action-boundary evidence. Atom IDs refer to nuclei, site IDs to the reference lattice."""
-from .provenance import INTERACTING, HYBRID_MODES, RATE_MODES
 from copy import deepcopy
-from .provenance import MOTION_KINDS
+from .provenance import HYBRID_MODES, INTERACTING, LEDGER_KEYS, MOTION_KINDS, RATE_MODES
 from atomfab_gym.simulation.putting_dune_adapter import REVISION
 
 
@@ -16,8 +15,8 @@ def action_receipt(env, cmd, before, old, raw_event, outcome, charged, reason, t
     si = getattr(env, "_compact_si", None)
     if si is None and nominal is not None and env.species[nominal] == 14:
         si = nominal
-    projected = mode in (*RATE_MODES,"putting_dune", "experimental_stem", "beam_surrogate")
-    ledger = next((cmd[k] for k in ("literature","putting_dune", "experimental", "surrogate") if k in cmd), {})
+    projected = mode in LEDGER_KEYS
+    ledger = cmd.get(LEDGER_KEYS.get(mode), {})
     if mode in RATE_MODES and c.relative_beam is not None and ledger.get("intended_carbon_id") is not None:
         si_ids = [i for i, z in enumerate(env.species) if z == 14]
         anchor = ledger["intended_carbon_id"]
@@ -40,7 +39,7 @@ def action_receipt(env, cmd, before, old, raw_event, outcome, charged, reason, t
                  None if timed or env.unsafe or unit is None else charged)
     physical_hits = cmd.get("impulses") if mode == "impact_motion" else None
     pairs = outcome["atoms_by_type"]
-    model = {**dict.fromkeys(HYBRID_MODES, "Tripathi 2018 threshold windows v1"), "literature_beam_v1": "Tripathi 2018 threshold windows v1", "fast": "configured categorical probabilities", "guided_motion": c.motion.guide_reference,
+    model = {**dict.fromkeys(RATE_MODES, "Tripathi 2018 threshold windows v1"), "fast": "configured categorical probabilities", "guided_motion": c.motion.guide_reference,
              "putting_dune": c.dune_prior if c.dune_release == "prior" else "experimental",
              "impact_motion": "screened elastic scattering" if c.motion.recoil_eV is None else "prescribed impulse",
              "experimental_stem": getattr(getattr(env, "stem_model", None), "digest", None),

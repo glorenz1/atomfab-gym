@@ -59,33 +59,37 @@ def evaluate_policy(policy, family, *, split="validation", variant=0, scenario="
 
 
 def _evaluate_episode(policy, env, seed):
-    obs,info=env.reset(seed=seed)
-    invalid=False
+    obs, info = env.reset(seed=seed)
+    invalid = False
     while True:
-        mask=info["model_applicability_mask"].copy()
+        mask = info["model_applicability_mask"]
         try:
-            action=policy(obs,mask.copy())
+            action = policy(obs, mask.copy())
         except Exception as error:
-            action=None
-            policy_error=type(error).__name__
+            action = None
+            reason = type(error).__name__
         else:
-            policy_error=None
+            reason = "policy stopped"
         if action is None:
-            b=env.unwrapped
-            return dict(completed=False,damage=False,delivered_s=float(b.exposure*b.config.probe.dwell_s_per_unit),
-                        budget_s=float(b.config.exposure_budget*b.config.probe.dwell_s_per_unit),invalid=True,
-                        unresolved=False,terminal=policy_error or "policy stopped",actions=b.steps,
-                        target_fraction=len(set(b.structure.site[b.species==14])&set(b.goals[0].si_sites))/len(b.goals[0].si_sites))
-        invalid |= (isinstance(action,(bool,np.bool_)) or not env.action_space.contains(action) or not mask[int(action)])
-        obs,_,term,trunc,info=env.step(action)
-        if term or trunc:
             break
-    b=env.unwrapped;reason=info["termination_reason"];budget=b.config.exposure_budget*b.config.probe.dwell_s_per_unit
-    result=dict(completed=bool(info["goal_complete"]),damage=bool(b.modeled_knock_on),delivered_s=float(b.exposure*b.config.probe.dwell_s_per_unit),
-                budget_s=float(budget),invalid=bool(invalid),unresolved=reason not in ("goal complete","modeled knock-on","action limit","exposure budget"))
+        invalid |= (isinstance(action, (bool, np.bool_)) or not env.action_space.contains(action)
+                    or not mask[int(action)])
+        obs, _, terminated, truncated, info = env.step(action)
+        if terminated or truncated:
+            reason = info["termination_reason"]
+            break
+
+    b = env.unwrapped
+    unit = b.config.probe.dwell_s_per_unit
     goals = set(b.goals[0].si_sites)
     sites = set(b.structure.site[b.species == 14])
     fraction = len(sites & goals) / len(goals)
+    result = dict(delivered_s=float(b.exposure * unit), budget_s=float(b.config.exposure_budget * unit),
+                  terminal=reason, actions=b.steps)
+    if action is None:
+        return dict(**result, completed=False, damage=False, invalid=True, unresolved=False, target_fraction=fraction)
+    result.update(completed=bool(info["goal_complete"]), damage=bool(b.modeled_knock_on), invalid=bool(invalid),
+                  unresolved=reason not in ("goal complete", "modeled knock-on", "action limit", "exposure budget"))
     scope = "last accepted intact structure" if result["unresolved"] else "intact endpoint"
     product = b.terminal_damage_product
     if product is not None:
@@ -96,5 +100,4 @@ def _evaluate_episode(policy, env, seed):
             final_sites = np.asarray(product["frames"][-1]["site_ids"])
             fraction = len(set(final_sites[species == 14]) & goals) / len(goals)
             scope = "verified vacancy product"
-    return dict(**result, terminal=reason, actions=b.steps,
-                target_fraction=fraction, structural_scope=scope)
+    return dict(**result, target_fraction=fraction, structural_scope=scope)

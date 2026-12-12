@@ -6,6 +6,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import shortest_path
 from .dose_planner import exposure_cost
+from atomfab_gym.environments.actions import decode_action, silicon_sites
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES
 
 
@@ -44,8 +45,7 @@ def public_action(task, obs, mask, rng, controller):
     if task != "custom":
         from atomfab_gym.environments.tasks import PROFILES
         distance_prior = task in PROFILES[:2]
-    sites = np.flatnonzero(obs["si_at_site"])
-    sites = sites[np.argsort(obs["atom_at_site"][sites])]
+    sites = np.asarray(silicon_sites(obs), dtype=int)
     targets = np.flatnonzero(obs["target_si"][0])
     neighbors = obs["neighbors"]
     entry_bytes = None
@@ -66,9 +66,9 @@ def public_action(task, obs, mask, rng, controller):
     gain = {}
     commands = {}
     for action in legal:
-        si, direction, level = np.unravel_index(action, (len(mask)//9, 3, 3))
+        si, direction, dose = decode_action(action)
         dest = neighbors[sites[si], direction]
-        commands[action] = (si, dest, level)
+        commands[action] = (si, dest, dose)
         if (si, dest) not in gain:
             moved = sites.copy()
             moved[si] = dest
@@ -79,9 +79,8 @@ def public_action(task, obs, mask, rng, controller):
         neighbors_by_slot[si].append((dest, value))
 
     def score(action):
-        si, dest, level = commands[action]
+        si, dest, dose = commands[action]
         progress = gain[si, dest]
-        dose = level + 1
         if controller == "greedy":
             return progress, -dose, -action
         other = [v for d, v in neighbors_by_slot[si] if d != dest]
@@ -92,6 +91,7 @@ def public_action(task, obs, mask, rng, controller):
             total = 1 + 2 * off
             expected = -np.expm1(-total*dose) * (progress + off*sum(other)) / total
             return expected/dose, progress, -action
+        level = dose - 1
         if "site_rates" in obs:
             intended, slip, damage, _ = obs["site_rates"][dest, level]
         else:

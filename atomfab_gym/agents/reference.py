@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from atomfab_gym.environments.actions import decode_action, encode_action, silicon_sites
 from atomfab_gym.environments.design import write_json
 from .controllers import public_action
 
@@ -49,11 +50,10 @@ class ExposureAgent:
     @staticmethod
     def _choices(obs):
         action = public_action("custom", obs, obs["action_mask"], None, "greedy")
-        start = action - action % 3
+        slot, direction, _ = decode_action(action)
+        start = encode_action(slot, direction, 1)
         choices = start + np.flatnonzero(obs["action_mask"][start:start+3])
-        slot, direction = divmod(start // 3, 3)
-        sites = np.flatnonzero(obs["si_at_site"])
-        origin = sites[np.argsort(obs["atom_at_site"][sites])][slot]
+        origin = silicon_sites(obs)[slot]
         dest = obs["neighbors"][origin, direction]
         sensitive = obs["site_rates"][dest, 0, 2] > .1
         return int(sensitive), choices

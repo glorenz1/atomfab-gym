@@ -13,6 +13,11 @@ ELEMENTARY_CHARGE_C = 1.602176634e-19
 GRAPHENE_AREA_PER_ATOM_A2 = 3 * np.sqrt(3) * 1.42**2 / 4
 
 
+def incident_electrons(current_pA, dwell_s):
+    """Expected incident electron count before spatial weighting or scattering."""
+    return current_pA * 1e-12 * dwell_s / ELEMENTARY_CHARGE_C
+
+
 def site_fluence_e_A2(current_pA=35.0, dwell_s=0.05, target_fraction=0.26,
                       site_area_A2=GRAPHENE_AREA_PER_ATOM_A2):
     """Mean fluence across one carbon site, assuming a stationary, centered probe.
@@ -24,8 +29,7 @@ def site_fluence_e_A2(current_pA=35.0, dwell_s=0.05, target_fraction=0.26,
         raise ValueError("Expected finite probe settings")
     if min(current_pA, dwell_s) < 0 or not 0 <= target_fraction <= 1 or site_area_A2 <= 0:
         raise ValueError("Invalid current, dwell time, target fraction or site area")
-    incident_electrons = current_pA * 1e-12 * dwell_s / ELEMENTARY_CHARGE_C
-    return incident_electrons * target_fraction / site_area_A2
+    return incident_electrons(current_pA, dwell_s) * target_fraction / site_area_A2
 
 
 def max_recoil_eV(beam_keV, mass_u):

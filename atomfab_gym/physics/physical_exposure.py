@@ -5,7 +5,7 @@ The original Gym impact scheduler remains available independently.
 """
 import numpy as np
 from atomfab_gym.physics.units import FS, KB
-from .beam_model import ELEMENTARY_CHARGE_C
+from .beam_model import incident_electrons
 from .probe import ElasticCollisions
 from atomfab_gym.simulation.collision_response import next_hit, endpoint, classify, hold_evidence
 from .impact_motion import apply_recorded_impulse
@@ -85,7 +85,7 @@ def irradiate(engine, lattice, focus, dwell_s, probe, rng, *, thermal_samples=8,
         if len(hits)>=max_hits and elapsed<dwell_s:
             reason="collision budget exhausted";break
     return dict(protocol="annealed_classical_exposure_v1",requested_s=dwell_s,delivered_s=elapsed,
-                incident_electrons=probe.current_pA*1e-12*elapsed/ELEMENTARY_CHARGE_C,
+                incident_electrons=incident_electrons(probe.current_pA, elapsed),
                 integrated_retained_hazard=integrated_hazard,beam_blanked_recovery_fs=blanked,
                 md_fs=engine.time_fs-start,events=hits,reason=reason,thermal_samples=thermal_samples,
                 temperature_K=temperature_K,response_fs=response_fs,recovery_fs=recovery_fs)

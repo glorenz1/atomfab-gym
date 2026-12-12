@@ -1,5 +1,5 @@
 """Top view of the periodic cell in site order, suitable for Gym and Jupyter."""
-from atomfab_gym.evaluation.provenance import HYBRID_MODES, RATE_MODES
+from atomfab_gym.evaluation.provenance import HYBRID_MODES, MOTION_KINDS, RATE_MODES, frame_dynamics
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -12,6 +12,23 @@ def _playback_options(duration_ms):
         mode="immediate",
         fromcurrent=True,
     )
+
+
+def _time_slider(times, prefix, **position):
+    steps = [
+        dict(label=f"{t:g}", method="animate", args=[[str(i)], _playback_options(0)])
+        for i, t in enumerate(times)
+    ]
+    return [dict(currentvalue=dict(prefix=prefix), steps=steps, **position)]
+
+
+def _playback_buttons(speeds, **position):
+    buttons = [
+        dict(label=label, method="animate", args=[None, _playback_options(ms)])
+        for label, ms in speeds
+    ]
+    buttons.append(dict(label="Pause", method="animate", args=[[None], _playback_options(0)]))
+    return dict(type="buttons", direction="right", buttons=buttons, **position)
 
 
 def render_frame(env):
@@ -131,7 +148,6 @@ def save_structure_episode(env, directory, name):
     import json
     from pathlib import Path
     from atomfab_gym.simulation.training_transitions import LABELS
-    from atomfab_gym.evaluation.provenance import MOTION_KINDS, frame_dynamics
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     prefix = directory / f"{name}_{env.mode}"
@@ -333,10 +349,7 @@ def motion_figure(env,show_forces=False):
         )
         for k in range(len(frames))
     ]
-    slider = [
-        dict(method="animate", args=[[str(k)], _playback_options(0)], label=f"{t:g}")
-        for k, t in enumerate(times)
-    ]
+
     pick = [
         dict(
             label=f"{'Si' if a in si else 'C'} {a}",
@@ -366,20 +379,9 @@ def motion_figure(env,show_forces=False):
         ),
         xaxis=dict(domain=[0.70, 0.99], title="MD time (fs)"),
         yaxis=dict(domain=[0.24, 0.84], title="Energy (eV)"),
-        sliders=[dict(steps=slider, currentvalue=dict(prefix="MD time (fs)  "), x=0.08, len=0.87, y=-0.13)],
+        sliders=_time_slider(times, "MD time (fs)  ", x=0.08, len=0.87, y=-0.13),
         updatemenus=[
-            dict(
-                type="buttons",
-                direction="right",
-                x=0,
-                y=0,
-                xanchor="left",
-                buttons=[
-                    dict(label=label, method="animate", args=[None, _playback_options(ms)])
-                    for label, ms in (("Play ½×", 150), ("Play", 75), ("Play 2×", 35))
-                ]
-                + [dict(label="Pause", method="animate", args=[[None], _playback_options(0)])],
-            ),
+            _playback_buttons((("Play ½×", 150), ("Play", 75), ("Play 2×", 35)), x=0, y=0, xanchor="left"),
             dict(type="dropdown", x=0.98, xanchor="right", y=0, buttons=pick),
         ],
     )
@@ -482,30 +484,8 @@ def motion_comparison_figure(guided, impact):
         height=510,
         legend=dict(orientation="h", y=-0.02),
         margin=dict(t=88, l=10, r=10, b=85),
-        sliders=[
-            dict(
-                currentvalue=dict(prefix="MD time (fs) "),
-                x=0.13,
-                len=0.85,
-                y=-0.11,
-                steps=[
-                    dict(label=f"{t:g}", method="animate", args=[[str(k)], _playback_options(0)])
-                    for k, t in enumerate(clock)
-                ],
-            )
-        ],
-        updatemenus=[
-            dict(
-                type="buttons",
-                direction="right",
-                x=0.02,
-                y=-0.11,
-                buttons=[
-                    dict(label="Play", method="animate", args=[None, _playback_options(75)]),
-                    dict(label="Pause", method="animate", args=[[None], _playback_options(0)]),
-                ],
-            )
-        ],
+        sliders=_time_slider(clock, "MD time (fs) ", x=0.13, len=0.85, y=-0.11),
+        updatemenus=[_playback_buttons((("Play", 75),), x=0.02, y=-0.11)],
     )
     return view
 
@@ -710,7 +690,9 @@ def fabrication_figure(env, *, image_origin=None, show_atom_paths=False):
             )
         return data
 
-    clock = [f["action"] if env.mode in ("fast","experimental_stem","putting_dune",*RATE_MODES) else f["time_fs"] for f in frames]
+    decisions = env.mode in ("fast", "experimental_stem", "putting_dune", *RATE_MODES)
+    clocklabel = "Decision" if decisions else "MD time (fs)"
+    clock = [frame["action" if decisions else "time_fs"] for frame in frames]
 
     impact = env.mode == "impact_motion"
     controlled = impact and env.config.motion.recoil_eV is not None
@@ -875,8 +857,6 @@ def fabrication_figure(env, *, image_origin=None, show_atom_paths=False):
         for i in range(len(frames))
     ]
 
-    from atomfab_gym.evaluation.provenance import MOTION_KINDS
-    clocklabel = "Decision" if env.mode in ("fast","experimental_stem","putting_dune",*RATE_MODES) else "MD time (fs)"
     fig.update_layout(
         title=title(0),
         meta=dict(mode=env.mode, motion_kind=MOTION_KINDS[env.mode], ensemble=env.config.ensemble),
@@ -901,31 +881,9 @@ def fabrication_figure(env, *, image_origin=None, show_atom_paths=False):
         xaxis=dict(domain=[0.69, 1], title=clocklabel),
         yaxis=dict(domain=[0.31, 0.91], title="Energy / work (eV)"),
         legend=dict(orientation="h", x=0, xanchor="left", y=-0.19, yanchor="top"),
-        sliders=[
-            dict(
-                currentvalue=dict(prefix=clocklabel + "  "),
-                x=0.02,
-                len=0.96,
-                y=0.08,
-                steps=[
-                    dict(label=f"{t:g}", method="animate", args=[[str(i)], _playback_options(0)])
-                    for i, t in enumerate(clock)
-                ],
-            )
-        ],
+        sliders=_time_slider(clock, clocklabel + "  ", x=0.02, len=0.96, y=0.08),
         updatemenus=[
-            dict(
-                type="buttons",
-                direction="right",
-                x=0,
-                xanchor="left",
-                y=0.19,
-                buttons=[
-                    dict(label=label, method="animate", args=[None, _playback_options(ms)])
-                    for label, ms in (("½×", 140), ("Play", 70), ("2×", 35))
-                ]
-                + [dict(label="Pause", method="animate", args=[[None], _playback_options(0)])],
-            )
+            _playback_buttons((("½×", 140), ("Play", 70), ("2×", 35)), x=0, xanchor="left", y=0.19)
         ],
     )
     return fig

@@ -1,5 +1,5 @@
 """Beam commands and continuous actuator decoding with persistent atom indices."""
-from atomfab_gym.evaluation.provenance import RATE_MODES
+from atomfab_gym.evaluation.provenance import BEAM_MODES, RATE_MODES
 import json
 import gymnasium as gym
 import numpy as np
@@ -58,7 +58,7 @@ class FixedNormalBeamActions(gym.ActionWrapper, gym.utils.RecordConstructorArgs)
         axes = np.asarray(base.config.motion.directions, dtype=float)
         if base.config.relative_beam is not None:
             raise ValueError("Relative beam actions already use fixed normal incidence")
-        if (base.mode not in ("guided_motion", "impact_motion", "fast", "beam_surrogate", "experimental_stem", "putting_dune", *RATE_MODES) or axes.shape != (1, 3)
+        if (base.mode not in BEAM_MODES or axes.shape != (1, 3)
                 or np.any(axes[0, :2] != 0) or axes[0, 2] <= 0):
             raise ValueError("The fixed-normal interface requires a single +z beam")
         self.action_space = gym.spaces.MultiDiscrete(base.action_space.nvec[:3])
@@ -87,7 +87,7 @@ class CompactBeamActions(gym.ActionWrapper, gym.utils.RecordConstructorArgs):
         base = env.unwrapped
         if base.config.relative_beam is not None:
             raise ValueError("Compact site commands require the discrete beam interface")
-        if base.mode not in ("guided_motion", "fast", "impact_motion", "beam_surrogate", "experimental_stem", "putting_dune", *RATE_MODES) or base.config.observation == "image":
+        if base.mode not in BEAM_MODES or base.config.observation == "image":
             raise ValueError("Compact beam actions require a beam mode with observable site identities")
         if type(si_slots) is not int or si_slots < 1:
             raise ValueError("si_slots must be a positive integer")
@@ -142,8 +142,10 @@ class CompactBeamActions(gym.ActionWrapper, gym.utils.RecordConstructorArgs):
         rates = e.mode in RATE_MODES
         if rates and not e.structure.intact:
             return table.reshape(-1,4)
-        affordable = np.flatnonzero(np.asarray(e.config.dose_levels) <= e.config.exposure_budget-e.exposure)
-        allowed = None if rates else e.legal_action_mask()
+        if rates:
+            affordable = np.flatnonzero(e._affordable_doses())
+        else:
+            allowed = e.legal_action_mask()
         owners = {site: atom for atom, site in enumerate(e.structure.site) if site >= 0}
         for slot, si in enumerate(np.flatnonzero((e.species == 14) & ~e.locked)):
             site = e.structure.site[si]
@@ -167,23 +169,25 @@ class CompactBeamActions(gym.ActionWrapper, gym.utils.RecordConstructorArgs):
         """Mask convention used by common masked discrete policies."""
         return self.legal_action_mask()
 
-    def action(self, action):
+    def _decode(self, action):
         if isinstance(action, (bool, np.bool_)) or not self.action_space.contains(action):
-            return np.full(4, -1, dtype=np.int64)
-        return self._commands()[int(action)]
+            return -1, np.full(4, -1, dtype=np.int64)
+        index = int(action)
+        return index, self._commands()[index]
+
+    def action(self, action):
+        return self._decode(action)[1]
 
     def step(self, action):
-        command = self.action(action)
+        index, command = self._decode(action)
         e = self.unwrapped
-        valid_index = self.action_space.contains(action) and not isinstance(action, (bool, np.bool_))
-        index = int(action) if valid_index else -1
-        if command[0] >= 0:
-            slot = np.unravel_index(index, self.dimensions)[0]
-            e._compact_si = int(np.flatnonzero((e.species == 14) & ~e.locked)[slot])
-        if valid_index and command[0] < 0:
-            # Preserve the requested level while keeping the sentinel command illegal.
-            command = command.copy()
-            command[2] = np.unravel_index(index, self.dimensions)[2]
+        if index >= 0:
+            slot, _, level, _ = np.unravel_index(index, self.dimensions)
+            if command[0] >= 0:
+                e._compact_si = int(np.flatnonzero((e.species == 14) & ~e.locked)[slot])
+            else:
+                # Preserve the requested level while keeping the sentinel command illegal.
+                command[2] = level
         try:
             obs, reward, terminated, truncated, info = self.env.step(command)
         finally:

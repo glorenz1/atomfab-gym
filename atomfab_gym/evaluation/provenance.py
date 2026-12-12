@@ -7,6 +7,14 @@ INDEPENDENT_MODES = (HYBRID_MULTI, HYBRID_THREE)
 INTERACTING = "hybrid_interacting_si_v1"
 HYBRID_MODES = (INTERACTING, HYBRID_SINGLE, *INDEPENDENT_MODES)
 RATE_MODES = ("literature_beam_v1", *HYBRID_MODES)
+# Endpoint backends store their per-command exposure and event records under these keys.
+LEDGER_KEYS = {
+    **dict.fromkeys(RATE_MODES, "literature"),
+    "putting_dune": "putting_dune",
+    "experimental_stem": "experimental",
+    "beam_surrogate": "surrogate",
+}
+BEAM_MODES = (*LEDGER_KEYS, "fast", "guided_motion", "impact_motion")
 
 MOTION_KINDS = {
     INTERACTING: "configuration_dependent_rate_sampled_relaxed_product",

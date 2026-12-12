@@ -1,7 +1,5 @@
 from contextlib import contextmanager
-from dataclasses import replace
 from types import SimpleNamespace
-import gymnasium as gym
 from gymnasium.utils.env_checker import check_env
 import numpy as np
 import pytest

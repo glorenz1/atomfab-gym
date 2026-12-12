@@ -10,7 +10,6 @@ from atomfab_gym.environments.tasks import HYBRID_PROFILES,PHYSICS_PROFILES,make
 from atomfab_gym.simulation import literature_backend as rate, hybrid_products as product
 from atomfab_gym.evaluation.recoil_library import recording,search
 from atomfab_gym.physics.atomic_motion import AtomicMotion
-from atomfab_gym.evaluation.structural_analysis import analyze
 from atomfab_gym.physics.literature_rates import site_hazards
 
 

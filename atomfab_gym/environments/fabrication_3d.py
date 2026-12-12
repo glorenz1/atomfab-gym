@@ -7,7 +7,7 @@ from gymnasium import spaces
 
 from atomfab_gym.physics.geometry import Configuration, masses
 from atomfab_gym.physics.units import FS
-from atomfab_gym.physics.beam_model import BeamModel, ELEMENTARY_CHARGE_C, max_recoil_eV
+from atomfab_gym.physics.beam_model import BeamModel, ELEMENTARY_CHARGE_C, incident_electrons, max_recoil_eV
 from atomfab_gym.physics.probe import ElasticCollisions, ScanningProbe
 from atomfab_gym.evaluation.rewards import RewardWeights
 from .structure import StructureGoal
@@ -373,7 +373,7 @@ class Fabrication3DEnv(gym.Env):
         self.steps += 1
         truncated = self.steps >= self.max_steps and not reached
         self._done = reached or truncated
-        electrons = self.probe.current_pA * 1e-12 * duration / ELEMENTARY_CHARGE_C
+        electrons = incident_electrons(self.probe.current_pA, duration)
         self.total_electrons += electrons
         dose_cost = electrons + (self._instrument_info()["imaging_electrons"] if imaging is not None else 0.)
         terms = dict(progress=float(self.weights.progress * (before-self.distances.mean())),

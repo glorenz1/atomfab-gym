@@ -1,5 +1,7 @@
 """Serializable specimen, motion, instrument and episode settings for the research Gym."""
-from atomfab_gym.evaluation.provenance import INTERACTING, INDEPENDENT_MODES, HYBRID_THREE, HYBRID_MULTI, HYBRID_SINGLE, RATE_MODES
+from atomfab_gym.evaluation.provenance import (
+    BEAM_MODES, INTERACTING, INDEPENDENT_MODES, HYBRID_THREE, HYBRID_MULTI, HYBRID_SINGLE, RATE_MODES,
+)
 
 from dataclasses import dataclass, field, replace
 import numpy as np
@@ -9,7 +11,7 @@ from atomfab_gym.physics.probe import ScanningProbe, beam_orientations
 from atomfab_gym.physics.microscope import ADFCamera
 from atomfab_gym.evaluation.rewards import FabricationRewards
 
-MODES = (*RATE_MODES, "putting_dune", "experimental_stem", "beam_surrogate", "fast", "guided_motion", "impact_motion", "unbiased_md", "direct_force")
+MODES = (*BEAM_MODES, "unbiased_md", "direct_force")
 
 
 @dataclass(frozen=True)
@@ -210,7 +212,7 @@ class FabricationConfig:
             ):
                 raise ValueError("Use increasing positive integer dose and duration choices")
         if (
-            self.mode in ("fast", "guided_motion", "impact_motion", "beam_surrogate", "experimental_stem", "putting_dune", *RATE_MODES)
+            self.mode in BEAM_MODES
             and self.minimum_exposure > self.exposure_budget
         ):
             raise ValueError("Beam budget must fund at least one exposure")

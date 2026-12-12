@@ -1,5 +1,4 @@
 """Regression fixtures for the versioned multi-dopant and pristine-carbon options."""
-from dataclasses import replace
 from itertools import combinations
 import numpy as np
 import pytest
