@@ -36,7 +36,7 @@ small{color:#3b5350}summary{cursor:pointer;font-weight:600}.legend{display:flex;
 <section><h2>Paired policy comparisons</h2><div class="scroll" id="comparisons"></div>
 <small>Positive improvements favor the policy. Resource comparisons include completed and incomplete valid trials. A dash indicates an undefined ratio.</small></section>
 <details><summary>Training, evaluation settings and reproducibility</summary><pre id="config"></pre></details>
-<p><small>The fast simulator samples synthetic exchanges and damage on a fixed site graph. Exposure is measured in synthetic units. Runtime measures computation. Experimental feasibility and physical fabrication time are unverified.</small></p>
+<p><small><span id="simulator"></span> Exposure is measured in synthetic units. Runtime measures computation. Experimental feasibility and physical fabrication time are unverified.</small></p>
 </main><script id="data" type="application/json">{{DATA}}</script><script>
 "use strict";
 const {report, geometry} = JSON.parse(document.getElementById("data").textContent);
@@ -59,6 +59,9 @@ function table(id, headings, rows) {
     el(id).replaceChildren(table);
 }
 el("description").textContent = report.agent_description;
+el("simulator").textContent = report.declaration.backend === "hybrid"
+    ? "JAX MD relaxes each proposed swap. The replay shows site assignments after each command."
+    : "The fast simulator samples synthetic exchanges and damage on a fixed site graph.";
 if (report.target_geometry) {
     const g = report.target_geometry;
     el("geometry").textContent = g.silicon_count + " target Si · " + g.adjacent_si_pairs +
@@ -111,7 +114,8 @@ function frame(){
         (f.origin == null ? "" : "Si "+f.slot+" at "+f.origin+" → neighbor "+f.neighbor+" · ")+
         "requested site "+(request ?? "—")+" · requested units "+(f.requested_exposure ?? "—")+
         " · delivered "+(f.step_exposure ?? f.exposure-episode.frames[i-1].exposure)+
-        " · landing "+(f.landing ?? "none");
+        " · landing "+(f.landing ?? "none")+
+        (f.relaxation_fs == null ? "" : " · MD relaxation "+f.relaxation_fs+" fs");
 }
 function stop(){clearInterval(timer);timer=null;el("play").textContent="Play";}
 function select(){

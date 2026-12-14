@@ -34,6 +34,60 @@ def test_registered_render_modes_and_compliance():
             np.testing.assert_equal(env.render(), frame)
 
 
+def test_hybrid_checks_swaps_and_exposes_md_state(tmp_path, monkeypatch):
+    design = StructureDesign("Four Si", 3, 2, target=(0, 2, 4, 6), initial=(1, 2, 4, 6))
+    plan = EvaluationPlan(design, SETTINGS, manual=True, backend="hybrid")
+    assert plan.digest != replace(plan, backend="fast").digest
+    assert EvaluationPlan.load(plan.save(tmp_path / "hybrid.json")) == plan
+    with gym.make("atomfab_gym/Fabrication-v0", design=design, settings=SETTINGS,
+                  backend="hybrid", manual=True) as env:
+        start, info = env.reset(seed=1)
+        assert info["backend"] == "hybrid"
+        assert env.observation_space.contains(start)
+        assert not start["velocities"].any()
+        action = encode_action(0, 0, 3)
+        assert start["neighbors"][1, 0] == 0
+        obs, _, done, _, info = env.step(action)
+        assert done and info["success"] and info["relaxation_fs"] == 1.
+        assert env.observation_space.contains(obs)
+        assert obs["atom_at_site"][0] == start["atom_at_site"][1]
+        assert np.any(obs["velocities"]) and np.any(obs["forces"])
+        sim = env.unwrapped.sim.transitions.sim
+        assert sim.elapsed_steps == 4
+        md = sim.get_observation()
+        for key in ("positions", "velocities", "forces"):
+            np.testing.assert_array_equal(obs[key], md[key])
+            obs[key][:] = 0
+            np.testing.assert_array_equal(env.unwrapped._observe()[key], md[key])
+
+        # Repeat the same proposed winning move with a rejected MD endpoint.
+        before, _ = env.reset(seed=1)
+        advance = sim.advance_md
+
+        def clashing_endpoint(steps):
+            result = advance(steps)
+            result["positions"] = result["positions"].copy()
+            result["positions"][0] = result["positions"][1]
+            return result
+
+        monkeypatch.setattr(sim, "advance_md", clashing_endpoint)
+        after, _, done, _, info = env.step(action)
+        assert done and info["event"] == "unstable" and not info["success"]
+        assert info["reward_terms"]["completion"] == info["relaxation_fs"] == 0
+        assert info["actual_site"] is None and sim.elapsed_steps == 0
+        for key in ("positions", "velocities", "forces", "atom_at_site"):
+            np.testing.assert_array_equal(after[key], before[key])
+
+
+def test_hybrid_rejects_small_sheets_and_unknown_backend():
+    with pytest.raises(ValueError, match="Tersoff"):
+        FabricationEnv(TRIMER, backend="hybrid")
+    with pytest.raises(ValueError, match="Tersoff"):
+        EvaluationPlan(StructureDesign("Short", 3, 1, (0,)), SETTINGS, backend="hybrid")
+    with pytest.raises(ValueError, match="fast or hybrid"):
+        EvaluationPlan(TRIMER, SETTINGS, backend="typo")
+
+
 def test_command_mask_and_non_improving_exchange():
     design = StructureDesign("detour", 3, 2, (1, 2), initial=(1, 3))
     with FabricationEnv(design, RunSettings(1, 8, 8), manual=True, si_slots=3) as env:

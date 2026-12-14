@@ -1,4 +1,4 @@
-"""Run the default notebook directly with the notebook extra, or test an edit with pytest."""
+"""Run the hackathon notebook with the notebook and physics extras, or test an edit with pytest."""
 import base64
 from io import BytesIO
 import json
@@ -32,7 +32,7 @@ def run_starter(directory, *, edit_policy=False):
     switches = {}
     exec(cells["physics-switches"].source, switches)
     assert not any(switches[k] for k in ("RUN_IMPACT", "RUN_SWEEPS", "RUN_REFERENCE"))
-    client = NotebookClient(notebook, timeout=180, kernel_name="python3", store_widget_state=False)
+    client = NotebookClient(notebook, timeout=360, kernel_name="python3", store_widget_state=False)
     client.execute(cwd=str(directory), env={**os.environ, "TMPDIR": str(directory)})
 
     # Test the actual download in isolation, including its generated Python source.
@@ -45,6 +45,17 @@ def run_starter(directory, *, edit_policy=False):
                     "agent.json", "sparse-agent.json", "exposure-agent.json", "fabrication_policy.py"}
         assert required <= set(archive.namelist())
         archive.extractall(export)
+    training = json.loads((export / "training.json").read_text())
+    report = json.loads((export / "report.json").read_text())
+    assert training["backend"] == report["declaration"]["backend"] == "hybrid"
+    assert training["versions"]["jax-md"]
+    assert set(training["relaxed_swaps"]) == {"policy", "sparse", "exposure"}
+    assert min(training["relaxed_swaps"].values()) > 0
+    for episodes in report["runs"].values():
+        frames = [frame for episode in episodes for frame in episode["frames"][1:]]
+        assert any(frame["relaxation_fs"] > 0 for frame in frames)
+        assert all(frame["relaxation_fs"] == (1.0 if frame["landing"] is not None else 0.)
+                   for frame in frames)
     subprocess.run([sys.executable, "fabrication_policy.py"], cwd=export, check=True)
     return export
 

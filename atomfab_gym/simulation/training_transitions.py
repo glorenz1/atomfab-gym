@@ -112,15 +112,14 @@ class Transitions:
         conf = Configuration(self.positions, self.species, self.lattice.box)
         if self.mode == "hybrid":
             from atomfab_gym.physics.dynamics import Simulation
-            if self.count not in self.simulations:
-                sim = Simulation(ensemble="nve", timestep_fs=.25, pbc=(True, True, False))
-                self.simulations[self.count] = sim
-                first = True
-            else:
-                first = False
-            self.sim = self.simulations[self.count]
             zeros = np.zeros_like(self.positions)
-            md = self.sim.reset(seed, conf, zeros) if first else self.sim.restart(seed, self.positions, zeros)
+            if self.count not in self.simulations:
+                self.sim = Simulation(ensemble="nve", timestep_fs=.25, pbc=(True, True, False))
+                md = self.sim.reset(seed, conf, zeros)
+                self.simulations[self.count] = self.sim
+            else:
+                self.sim = self.simulations[self.count]
+                md = self.sim.restart(seed, self.positions, zeros)
         else:
             from atomfab_gym.environments.fabrication_3d import Fabrication3DEnv
             from atomfab_gym.physics.probe import ScanningProbe
@@ -143,6 +142,7 @@ class Transitions:
             self.beam.reset(seed=seed)
             md = self.beam.md
         self.positions, self._forces = md["positions"].copy(), md["forces"].copy()
+        self.velocities = md["velocities"].copy()
         self._energy = float(md["potential_eV"])
         identify(self.lattice, self.positions, self.species)
 
@@ -171,6 +171,7 @@ class Transitions:
         if expected is not None and not np.array_equal(sites, expected):
             raise ValueError("Relaxation left the intended site basins")
         self.positions, self._forces = md["positions"].copy(), md["forces"].copy()
+        self.velocities = md["velocities"].copy()
         self._energy = float(md["potential_eV"])
         self.site_of_atom = sites
 

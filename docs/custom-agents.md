@@ -25,6 +25,25 @@ with FabricationEnv(design, settings, render_mode="ansi") as env:
 
 The context manager calls `close()`. Rendering returns text in `ansi` mode, an H × W × 3 uint8 image in `rgb_array` mode and `None` by default. In the image, blue denotes silicon, green rings mark targets, purple denotes protected carbon and amber denotes sensitive carbon. Opposite edges connect periodically.
 
+## Hybrid JAX MD for the hackathon
+
+Install `.[notebook,physics]` and use the [hackathon starter](../hackathon/starter.ipynb). Its `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
+
+```python
+from atomfab_gym.evaluation.policy import EvaluationPlan
+
+trimer = StructureDesign("Bent trimer", 3, 2, (2, 3, 12), protected=(6,), sensitive=(4, 11))
+plan = EvaluationPlan(trimer, settings, backend="hybrid")
+with FabricationEnv(trimer, settings, backend=plan.backend) as env:
+    obs, _ = env.reset(seed=17)
+    obs, reward, done, truncated, info = env.step(int(legal_actions(obs)[0]))
+    print(info["event"], info["relaxation_fs"], obs["forces"].shape)
+```
+
+Each proposed Si–C swap starts a short trajectory from the swapped coordinates with zero initial velocities. JAX MD integrates four 0.25 fs steps. The simulator accepts the coordinates only if the expected site assignments, protected atoms and bond topology survive the check. The next proposal starts from the accepted coordinates. A failed check terminates the trial as `unstable`. The synthetic exposure units have no physical time conversion.
+
+The hybrid observation adds `positions` (Å), `velocities` (Å/fs) and `forces` (eV/Å). Each is an independent `(N, 3)` float64 array indexed by persistent atom ID. Use `atom_at_site` to look up that ID. The same data is available in the reward callback.
+
 ## Structures and sampling
 
 `StructureDesign(name, nx, ny, target, protected=(), sensitive=(), initial=None)` uses integer site IDs on a rectangular honeycomb cell. Choose `nx >= 2`, `ny >= 1` and distinct sites within each list. Each site has three neighbors. The number of target sites sets `design.dopant_count`. Leave at least one editable carbon. Protected sites cannot be sensitive, initial Si or target Si. Sensitive sites remain editable. Use `design.save(path)` and `StructureDesign.load(path)` for JSON interchange with the [editor](../notebooks/interactive_fabrication.ipynb).
@@ -88,6 +107,7 @@ The slot order follows persistent Si IDs. It can differ from sorted site order a
 |---|---|
 | `backend`, `transition_model`, `scenario`, `exchange_law`, `applicability` | Model identity and domain |
 | `event`, `success`, `damage`, `synthetic_exchanges`, `invalid_count` | Outcome, verified success and cumulative counts |
+| `relaxation_fs` | Accepted JAX MD relaxation time for this command, zero when no relaxation was accepted |
 | `initial_distance`, `distance`, `occupied` | Initial and current matching hops and number of occupied target sites |
 | `steps`, `exposure`, `remaining_actions`, `remaining_dose` | Cumulative and remaining budgets |
 | `silicon_slot`, `neighbor_slot`, `origin_site`, `requested_site`, `requested_exposure` | Command and intended site before legality checks, where defined |

@@ -23,7 +23,7 @@ The CPU environment uses Gymnasium, NumPy, SciPy and ASE. The notebook extra inc
 ```sh
 python -m pip install ".[notebook]"          # Synthetic training and visualization
 python -m pip install ".[notebook,ppo]"      # Optional masked PPO with PyTorch
-python -m pip install ".[notebook,physics]"  # Optional JAX and JAX MD
+python -m pip install ".[notebook,physics]"  # Hackathon and JAX MD research
 python -m pip install ".[notebook,reactive]" # Physics plus tblite for GFN1-xTB
 ```
 
@@ -137,7 +137,7 @@ Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook 
 
 ## Hackathon
 
-The [AtomFab hackathon](hackathon/) invites you to design a silicon structure, train an agent and compare its accuracy, beam exposure and damage against reference controllers. Open the [starter notebook](hackathon/starter.ipynb) to run the CPU example and edit the target, reward and agent.
+The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")` for training, evaluation and submission replay. Install `.[notebook,physics]` and open the [starter notebook](hackathon/starter.ipynb) to design a structure, train an agent and compare it against reference controllers. JAX MD relaxes each proposed exchange and the simulator verifies the resulting sites and bonds. Exchange proposals and damage use synthetic probabilities.
 
 ## Simulation backends and scientific limitations
 

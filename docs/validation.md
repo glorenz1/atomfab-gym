@@ -1,12 +1,20 @@
 # CPU regression and reproducibility
 
+## Hybrid hackathon starter
+
+Two CPU runs of the [starter](../hackathon/starter.ipynb) with the default 3 × 2 trimer, training seed 17 and evaluation seed 845319 produced identical action frames for all 96 evaluation trajectories. The three fits ran 1,536 commands each. JAX MD verified 1,129 swaps for the shaped learner, 931 for the sparse learner and 1,164 for the exposure learner. The evaluation panel included 377 accepted swaps. Each accepted swap recorded 1 fs of integration.
+
+The extracted archive reproduced all 48 learned trajectories in a separate Python process. The edited-policy regression independently replayed both Q learners, the exposure learner and three baselines. These checks cover simulator use and reproducibility. The synthetic proposal rates and short MD window do not establish experimental feasibility.
+
 ## AtomFab Gym 0.6.3
 
 Local checks used the 0.6.3 checkout at `f809ded` with the policy fix applied, on Linux with Python 3.11.5, NumPy 2.4.6, SciPy 1.17.1, ASE 3.30.0 and Gymnasium 1.4.0. The regression environment included JAX 0.8.3, JAX MD 0.2.29, CPU PyTorch 2.15.0 and sb3-contrib 2.9.2.
 
 The full CPU suite passed **260 tests in 147.10 seconds** with no failures or skips, including the modified-policy regression and the optional masked PPO round trip. Gymnasium issued 74 warnings about space bounds, normalization and checking wrapped environments. The [workflow](../.github/workflows/ci.yml) passed actionlint 1.7.9 locally.
 
-### Starter notebook
+### Historical fast starter notebook
+
+These results predate the hybrid JAX MD requirement. The [current hackathon example](../hackathon/README.md#example-run) uses the hybrid backend and a larger trimer sheet.
 
 The [starter](../hackathon/starter.ipynb) ran in a separate, fresh environment with only `.[notebook]` installed. It had pandas 3.1.2, nbclient 0.11.0 and JupyterLab 4.6.7. JAX, JAX MD, PyTorch, sb3-contrib and tblite were absent. All three optional physics switches stayed off.
 
@@ -50,12 +58,12 @@ JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 pyt
 For the default trimer smoke test, use another fresh environment.
 
 ```sh
-python -m pip install -e ".[notebook]"
+python -m pip install -e ".[notebook,physics]"
 python -m pip check
 python tests/test_starter.py
 ```
 
-The smoke test executes a copy in memory and verifies the download in a temporary directory. To repeat the full preset comparison, change `EXAMPLE` in the designer cell and run all cells in a fresh kernel for each row above.
+The smoke test runs the hybrid notebook in memory, checks training and evaluation relaxation records and verifies the download in a temporary directory. To compare the current presets, change `EXAMPLE` in the designer cell and run all cells in a fresh kernel for each preset.
 
 ## Historical validation for the 0.6.0 migration
 

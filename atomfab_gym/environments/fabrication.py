@@ -11,6 +11,14 @@ from .design import RunSettings, StructureDesign, episode_target
 from .lattice import Lattice, matching_distance
 
 
+def validate_backend(design, backend):
+    if backend not in ("fast", "hybrid"):
+        raise ValueError("Choose fast or hybrid for site fabrication")
+    # The default graphene repeat lengths must exceed twice the Tersoff cutoff.
+    if backend == "hybrid" and (design.nx < 3 or design.ny < 2):
+        raise ValueError("JAX MD requires at least 3 × 2 cells (nx >= 3, ny >= 2) for the Tersoff cutoff")
+
+
 class _SiteSimulator(GrapheneStructureEnv):
     """Use the existing transition/reward implementation with public compact observations."""
 
@@ -52,14 +60,19 @@ class FabricationEnv(gym.Env):
     are sampled at the configured displacement. Supply either reward_weights
     (StructureRewards) or reward_fn(RewardTransition) returning a finite scalar
     or named, signed components. Neither changes the transition law.
+
+    With backend="hybrid", each proposed swap undergoes four JAX MD steps
+    before acceptance. Coordinates, velocities and forces use persistent atom
+    order. The fast default uses fixed sites and requires no physics extra.
     """
 
     metadata = {"render_modes": ["ansi", "rgb_array"], "render_fps": 3}
 
     def __init__(self, design: StructureDesign, settings: RunSettings = RunSettings(), *,
                  targets=None, si_slots=None, manual=False, reward_weights: StructureRewards | None = None,
-                 reward_fn=None, render_mode=None):
+                 reward_fn=None, render_mode=None, backend="fast"):
         super().__init__()
+        validate_backend(design, backend)
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
             raise ValueError("Choose ansi or rgb_array rendering")
         if reward_weights is not None and not isinstance(reward_weights, StructureRewards):
@@ -83,7 +96,7 @@ class FabricationEnv(gym.Env):
             for d in self.targets:
                 self._check_design(d)
         rates = FABRICATION_RATES if settings.scenario == "fabrication" else STOCHASTIC
-        self.sim = _SiteSimulator(mode="fast", lattice=self.lattice, stochastic=True,
+        self.sim = _SiteSimulator(mode=backend, lattice=self.lattice, stochastic=True,
                                   budget=settings.actions, rates=rates, si_slots=self.si_slots,
                                   weights=reward_weights)
         xyz = self.lattice.positions
@@ -98,6 +111,9 @@ class FabricationEnv(gym.Env):
             site_rates=spaces.Box(0., 1., (n, 3, 4), np.float32),
             action_mask=spaces.MultiBinary(int(self.action_space.n)),
         ))
+        if backend == "hybrid":
+            for key in ("positions", "velocities", "forces"):
+                self.observation_space[key] = spaces.Box(-np.inf, np.inf, (n, 3), np.float64)
 
     def _check_design(self, design):
         if not isinstance(design, StructureDesign) or (design.nx, design.ny) != (
@@ -132,8 +148,10 @@ class FabricationEnv(gym.Env):
     def _diagnostics(self, obs, info):
         # The synthetic table covers every legal action. Research backends
         # can have a narrower domain, independent of the structural mask.
-        info.update(backend="fast", scenario=self.settings.scenario, synthetic_exchanges=self._exchanges,
-                    applicability="synthetic substitutional exchanges on fixed lattice sites",
+        hybrid = self.sim.mode == "hybrid"
+        info.update(backend=self.sim.mode, scenario=self.settings.scenario, synthetic_exchanges=self._exchanges,
+                    applicability=("synthetic swaps with JAX MD relaxation and site checks" if hybrid
+                                   else "synthetic substitutional exchanges on fixed lattice sites"),
                     model_applicability_mask=obs["action_mask"].copy(),
                     remaining_actions=int(obs["budget"][0]), physical_fabrication_s=None)
 
@@ -147,12 +165,15 @@ class FabricationEnv(gym.Env):
 
     def _observe(self):
         sim = self.sim
-        return dict(si_at_site=sim.current.astype(np.int8), target_si=sim.target_mask[None].astype(np.int8),
+        obs = dict(si_at_site=sim.current.astype(np.int8), target_si=sim.target_mask[None].astype(np.int8),
                     protected=(~sim.editable).astype(np.int8),
                     atom_at_site=np.argsort(sim.transitions.site_of_atom).astype(np.int32),
                     neighbors=self.lattice.neighbors.astype(np.int32),
                     budget=np.array([sim.budget-sim.steps, sim.dose_limit-sim.exposure], np.int32),
                     site_rates=self._rates.copy(), action_mask=self.action_masks().astype(np.int8))
+        if sim.mode == "hybrid":
+            obs.update(positions=sim.positions, velocities=sim.transitions.velocities.copy(), forces=sim.forces)
+        return obs
 
     def step(self, action):
         sim = self.sim

@@ -11,7 +11,7 @@ from atomfab_gym.simulation.training_transitions import FABRICATION_RATES, SENSI
 
 
 class GrapheneStructureEnv(gym.Env):
-    """Site assembly with three legacy slots or a configurable fast-mode capacity."""
+    """Site assembly with configurable Si slots in fast and hybrid modes."""
     metadata = {"render_modes": ["plotly"], "render_fps": 3}
 
     def __init__(self, mode="fast", level=1, budget=12, split="train", lattice=None,
@@ -43,8 +43,8 @@ class GrapheneStructureEnv(gym.Env):
         self.record = record or render_mode == "plotly"
         self.record_forces, self.render_mode = record_forces, render_mode
         self.transitions.record_md = self.record
-        if type(si_slots) is not int or si_slots < 1 or (mode != "fast" and si_slots != 3):
-            raise ValueError("Custom slot counts require the fast site simulator")
+        if type(si_slots) is not int or si_slots < 1 or (mode not in ("fast", "hybrid") and si_slots != 3):
+            raise ValueError("Custom slot counts require fast or hybrid site simulation")
         self.si_slots = si_slots
         axes = [si_slots, 3, 3]
         if self.is_motion and self.transitions.config.extended_actions:

@@ -34,6 +34,8 @@ jobs:
   starter:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      JAX_PLATFORMS: cpu
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -41,9 +43,9 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - name: Install notebook dependencies only
+      - name: Install hackathon notebook and JAX MD dependencies
         run: |
-          python -m pip install -e ".[notebook]"
+          python -m pip install -e ".[notebook,physics]"
           python -m pip check
-      - name: Execute synthetic starter and replay the downloaded checkpoints
+      - name: Execute hybrid JAX MD starter and replay the downloaded checkpoints
         run: python tests/test_starter.py

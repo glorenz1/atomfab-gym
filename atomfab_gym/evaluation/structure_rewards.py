@@ -51,7 +51,7 @@ def _readonly(values):
 
 @dataclass(frozen=True, slots=True)
 class RewardTransition:
-    """One completed fast-model transition, with read-only public observations and diagnostics."""
+    """One completed fabrication transition with read-only observations and diagnostics."""
 
     previous: Mapping[str, np.ndarray]
     action: int | None

@@ -11,7 +11,7 @@ import numpy as np
 from scipy.sparse.csgraph import connected_components
 
 from atomfab_gym.environments.actions import silicon_sites
-from atomfab_gym.environments.fabrication import FabricationEnv
+from atomfab_gym.environments.fabrication import FabricationEnv, validate_backend
 from atomfab_gym.environments.design import RunSettings, StructureDesign, write_json
 from atomfab_gym.agents.reference import BASELINES, baseline
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES, SENSITIVE_RATES, STOCHASTIC
@@ -31,10 +31,12 @@ class EvaluationPlan:
     episodes: int = 8
     si_slots: int | None = None
     manual: bool = False
+    backend: str = "fast"
 
     def __post_init__(self):
         if not isinstance(self.structure, StructureDesign) or not isinstance(self.settings, RunSettings):
             raise ValueError("Declare a StructureDesign and RunSettings")
+        validate_backend(self.structure, self.backend)
         if type(self.episodes) is not int or self.episodes < 1:
             raise ValueError("Choose a positive evaluation episode count")
         slots = len(self.structure.target) if self.si_slots is None else self.si_slots
@@ -47,7 +49,11 @@ class EvaluationPlan:
             object.__setattr__(self, "structure", replace(self.structure, initial=None))
 
     def document(self):
-        return dict(format=_PLAN, **asdict(self))
+        document = dict(format=_PLAN, **asdict(self))
+        if self.backend == "fast":
+            # Preserve the fingerprints and replay behavior of pre-MD plans.
+            document.pop("backend")
+        return document
 
     @property
     def digest(self):
@@ -131,6 +137,8 @@ def _episode(env, declaration, policy, seed):
                            focus=info["selected_site"], landing=info["actual_site"],
                            step_exposure=info["step_exposure"], remaining_actions=info["remaining_actions"],
                            remaining_exposure=info["remaining_dose"]))
+        if declaration.backend == "hybrid":
+            frames[-1]["relaxation_fs"] = info["relaxation_fs"]
         if event in ("unstable", "invalid"):
             reason, invalid = event, info["failure"] or "Illegal beam command"
         elif done:
@@ -239,7 +247,7 @@ def evaluate(declaration, policy, *, seed=None, baselines=(), comparators=None,
              for s in np.random.SeedSequence(seed).spawn(declaration.episodes)]
     runs = {name: [] for name in (*policies, *names)}
     with FabricationEnv(declaration.structure, declaration.settings, si_slots=declaration.si_slots,
-                        manual=declaration.manual) as env:
+                        manual=declaration.manual, backend=declaration.backend) as env:
         sites = list(declaration.structure.target)
         graph = env.lattice.topology[sites][:, sites]
         groups, labels = connected_components(graph, directed=False)
@@ -261,7 +269,8 @@ def evaluate(declaration, policy, *, seed=None, baselines=(), comparators=None,
     return dict(format="atomfab-evaluation-v1", package_version=package_version,
                 numpy_version=np.__version__, declaration=declaration.document(), declaration_sha256=fingerprint,
                 target_geometry=target_geometry, evaluation_seed=seed, agent_description=agent_description, training=training,
-                simulator="fast synthetic site exchanges", timing_model=None,
+                simulator=("synthetic exchanges with JAX MD relaxation" if declaration.backend == "hybrid"
+                           else "fast synthetic site exchanges"), timing_model=None,
                 exposure_unit="synthetic exposure unit", distance_unit="editable graph hop",
                 ordinary_rates=asdict(FABRICATION_RATES if declaration.settings.scenario == "fabrication" else STOCHASTIC),
                 sensitive_rates=asdict(SENSITIVE_RATES), baseline_policy_seeds=list(range(len(seeds))), runs=runs,
