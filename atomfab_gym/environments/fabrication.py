@@ -150,7 +150,8 @@ class FabricationEnv(gym.Env):
         # can have a narrower domain, independent of the structural mask.
         hybrid = self.sim.mode == "hybrid"
         info.update(backend=self.sim.mode, scenario=self.settings.scenario, synthetic_exchanges=self._exchanges,
-                    applicability=("synthetic swaps with JAX MD relaxation and site checks" if hybrid
+                    damage_source="synthetic draw" if info["damage"] else None, persistent_structural_damage=None,
+                    applicability=("synthetic swaps with short NVE propagation and site checks" if hybrid
                                    else "synthetic substitutional exchanges on fixed lattice sites"),
                     model_applicability_mask=obs["action_mask"].copy(),
                     remaining_actions=int(obs["budget"][0]), physical_fabrication_s=None)

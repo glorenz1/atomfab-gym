@@ -1,5 +1,7 @@
 # Scientific backends and historical benchmarks
 
+For current physical studies, see the [irradiation API, model audit and validation](irradiation.md).
+
 The optional experiments below retain their published layouts, assumptions and interfaces. For fast training on custom structures, see the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
 
 ## Atomistic notebooks

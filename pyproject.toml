@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atomfab-gym"
-version = "0.6.3"
+version = "0.7.0.dev0"
 description = "Open-ended silicon fabrication in graphene with Gymnasium and optional atomistic backends"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -47,4 +47,5 @@ testpaths = ["tests"]
 "share/atomfab-gym/examples" = [
     "examples/trimer.ipynb", "examples/hexagon.ipynb",
     "examples/islands.ipynb", "examples/utk.ipynb",
+    "examples/irradiation_validation.py",
 ]

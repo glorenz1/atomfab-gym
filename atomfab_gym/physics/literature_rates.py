@@ -53,13 +53,16 @@ def cross_section(keV, threshold, *, mass_u=12., variance=VZ2, order=64):
     rms = math.sqrt(variance)
     def excess(z):
         return maximum_energy(keV, mass_u, z*rms) - threshold
-    if excess(8.) <= 0:
+    # Locate the kinematic onset first. A fixed ±8σ interval entirely misses
+    # the pristine-carbon tail at 55–60 keV. Beyond 39σ the Gaussian underflows.
+    if excess(39.) <= 0:
         return 0.
-    lo = -8. if excess(-8.) >= 0 else brentq(excess,-8.,8.)
+    lo = -10. if excess(-10.) >= 0 else brentq(excess, -10., 39.)
+    hi = math.hypot(10., max(lo, 0.))
     nodes, weights = roots_legendre(order)
-    z = (lo+8.)/2 + (8.-lo)/2*nodes
+    z = (lo+hi)/2 + (hi-lo)/2*nodes
     values = angular_integral(keV, maximum_energy(keV,mass_u,z*rms), threshold)
-    return float((8.-lo)/2 * (weights @ (np.exp(-z*z/2)*values))/math.sqrt(2*math.pi))
+    return float((hi-lo)/2 * (weights @ (np.exp(-z*z/2)*values))/math.sqrt(2*math.pi))
 
 
 def velocity_variance(distribution, mass_u=12., temperature=300.):

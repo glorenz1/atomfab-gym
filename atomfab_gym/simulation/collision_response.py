@@ -13,7 +13,7 @@ def temperature(velocities, masses):
 
 
 def endpoint(
-    lattice, species, initial, frame, registration_origin=None, *, audit_lab=False
+    lattice, species, initial, frame, registration_origin=None, *, audit_lab=False, basin_offsets=None
 ):
     start, before = initial
     x = frame["unwrapped"]
@@ -22,9 +22,11 @@ def endpoint(
         if registration_origin is None
         else sheet_translation(lattice, x, registration_origin, species)
     )
-    final = analyze(lattice, x, species, site_shift=shift)
+    centers = shift if basin_offsets is None else basin_offsets + (0 if shift is None else shift)
+    final = analyze(lattice, x, species, site_shift=centers)
     fields = dict(
-        registration="laboratory" if shift is None else "carbon scaffold",
+        registration=("relaxed basins" if basin_offsets is not None else
+                      "laboratory" if shift is None else "carbon scaffold"),
         sheet_translation_xy_A=None if shift is None else shift[:2].tolist(),
         coordination_defect_ids=np.flatnonzero(
             final.coordination != lattice.adj.sum(1)
@@ -50,9 +52,10 @@ def endpoint(
         i for i in final.detached if abs(height[i]) > 5 and height[i] * vz[i] > 0
     ]
     silicon_ids = np.flatnonzero(species == 14)
-    if len(silicon_ids) != 1:
-        raise ValueError("The response verifier requires one substitutional silicon")
-    silicon = int(silicon_ids[0])
+    # Keep scalar diagnostics for existing single-dopant recordings.
+    def silicon_values(a):
+        values = a[silicon_ids]
+        return values.item() if len(values) == 1 else values.tolist()
     return dict(
         **diff,
         **fields,
@@ -62,9 +65,9 @@ def endpoint(
         collision=final.collision,
         invalid_assignment_ids=np.flatnonzero(final.site < 0).tolist(),
         site_ids=final.site.tolist(),
-        si_coordination=int(final.coordination[silicon]),
-        si_height_A=float(final.height[silicon]),
-        site_Si=int(final.site[silicon]),
+        si_coordination=silicon_values(final.coordination),
+        si_height_A=silicon_values(final.height),
+        site_Si=silicon_values(final.site),
     )
 
 
@@ -128,6 +131,12 @@ def classify(hold, *, complete, initial_sites=None):
     if not all(r["intact"] for r in hold):
         return INVALID
     if last["exchanges"] and all(r["exchanges"] == last["exchanges"] for r in hold):
+        if initial_sites is not None:
+            expected = np.array(initial_sites, copy=True)
+            for a, b in last["exchanges"]:
+                expected[[a, b]] = expected[[b, a]]
+            if any(not np.array_equal(r["site_ids"], expected) for r in hold):
+                return "other rearrangement"
         return "verified Si–C exchange"
     if persistent("buckling_inversions"):
         return "buckling inversion"

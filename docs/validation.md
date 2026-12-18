@@ -1,5 +1,11 @@
 # CPU regression and reproducibility
 
+## Irradiation study
+
+The [model audit and validation](irradiation.md) includes fixed-command kinetics, comparisons with measurements and published DFT mechanisms, two classical potentials, the archived tight-binding collision, controls, integration and thermal convergence, and 48- and 192-atom specimens. The reference at `28e3492` passed 262 CPU tests in 223.32 seconds. The 0.7.0.dev0 working tree passed **276 tests in 252.16 seconds** with 76 warnings. The wheel passed dependency checks and the documented irradiation examples in separate Python 3.11 base and physics installations outside the repository. The base workflow loaded no JAX, JAX MD, PyTorch or tblite.
+
+The site benchmark retains its synthetic outcomes. Physical evidence and limitations are reported separately for `isolated_c12_v1` and `screened_recoil_v1`.
+
 ## Hybrid hackathon starter
 
 Two CPU runs of the [starter](../hackathon/starter.ipynb) with the default 3 × 2 trimer, training seed 17 and evaluation seed 845319 produced identical action frames for all 96 evaluation trajectories. The three fits ran 1,536 commands each. JAX MD verified 1,129 swaps for the shaped learner, 931 for the sparse learner and 1,164 for the exposure learner. The evaluation panel included 377 accepted swaps. Each accepted swap recorded 1 fs of integration.

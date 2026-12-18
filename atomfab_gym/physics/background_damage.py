@@ -2,9 +2,7 @@
 from functools import lru_cache
 import math
 import numpy as np
-from scipy.integrate import quad
-from scipy.optimize import brentq
-from .literature_rates import angular_integral, maximum_energy, normal_flux
+from .literature_rates import cross_section, normal_flux
 
 MODEL = "pristine_c12_v1"
 THRESHOLD_EV = 21.14
@@ -16,12 +14,7 @@ def pristine_section(keV):
     """Å² per 12C atom, normal incidence, room-temperature phonon distribution."""
     if not 55 <= keV <= 100:
         raise ValueError("Pristine-carbon calculation documented over 55–100 keV")
-    def maximum(z):
-        return maximum_energy(keV,12.,z*math.sqrt(VARIANCE_M2_S2))
-    onset = brentq(lambda z:maximum(z)-THRESHOLD_EV,-15.,20.)
-    def integrand(z):
-        return float(angular_integral(keV,maximum(z),THRESHOLD_EV))*math.exp(-.5*z*z)/math.sqrt(2*math.pi)
-    return quad(integrand,onset,max(12.,onset+10.),epsabs=0.,epsrel=1e-9)[0]
+    return cross_section(keV, THRESHOLD_EV, variance=VARIANCE_M2_S2)
 
 
 def pristine_ids(env):

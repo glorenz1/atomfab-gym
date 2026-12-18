@@ -44,8 +44,9 @@ def sheet_translation(lattice, x, reference_xyz, species):
     return shift
 
 
-def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacancy=False):
-    expected_count = len(lattice.ids) - int(allow_vacancy)
+def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacancy=False, off_lattice=False):
+    """Off-lattice specimens may have vacancies or adatoms but cannot score as intact."""
+    expected_count = len(species) if off_lattice else len(lattice.ids) - int(allow_vacancy)
     if x.shape != (expected_count, 3) or not np.isfinite(x).all():
         raise ValueError("Finite complete (N,3) atomic coordinates required")
     def separation(axis, targets):
@@ -73,7 +74,8 @@ def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacan
     valid = site >= 0
     occ = np.bincount(site[valid], minlength=len(lattice.ids))
     site[valid & (occ[np.maximum(site, 0)] > 1)] = -1
-    intact = bool(not allow_vacancy and np.all(site >= 0) and np.array_equal(graph, lattice.adj[np.ix_(site, site)]))
+    intact = bool(not (allow_vacancy or off_lattice) and np.all(site >= 0)
+                  and np.array_equal(graph, lattice.adj[np.ix_(site, site)]))
     vacant = tuple(map(int, np.flatnonzero(occ == 0)))
     if reference is not None and np.all(site >= 0):
         reference = lattice.adj[np.ix_(site, site)]

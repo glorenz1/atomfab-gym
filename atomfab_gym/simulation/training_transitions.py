@@ -214,7 +214,7 @@ class Transitions:
         swapped[[atom, carbon]] = swapped[[carbon, atom]]
         if self.mode == "hybrid":
             # Atom IDs keep their species and mass. Quench velocities and recompute
-            # the neighbor list and all forces at the new coordinates before relaxing.
+            # the neighbor list and all forces before the short NVE check.
             previous = (self.sim.state, self.sim.neighbors, self.sim.elapsed_steps,
                         getattr(self.sim, "last_energies", None))
             try:

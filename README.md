@@ -6,7 +6,7 @@ AtomFab Gym is an open-source Gymnasium environment for reinforcement learning a
 
 *In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
 
-On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The default simulator samples fast stochastic exchanges, misses and damage. Optional research environments model beam position, physical dwell, recoil and atomic relaxation.
+On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The original `Fabrication-v0` benchmark samples synthetic exchanges, misses and damage. For physical studies, [Irradiation-v0](docs/irradiation.md) offers a fast isolated-Si rate model and optional recoil dynamics for interacting Si. The two physical approaches have different evidence and costs.
 
 ## Installation
 
@@ -137,11 +137,28 @@ Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook 
 
 ## Hackathon
 
-The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")` for training, evaluation and submission replay. Install `.[notebook,physics]` and open the [starter notebook](hackathon/starter.ipynb) to design a structure, train an agent and compare it against reference controllers. JAX MD relaxes each proposed exchange and the simulator verifies the resulting sites and bonds. Exchange proposals and damage use synthetic probabilities.
+The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")` for training, evaluation and submission replay. Install `.[notebook,physics]` and open the [starter notebook](hackathon/starter.ipynb) to design a structure, train an agent and compare it against reference controllers. JAX MD propagates a proposed swap for 1 fs, then the simulator checks the sites and bonds. Exchange proposals and damage use synthetic probabilities.
 
 ## Simulation backends and scientific limitations
 
-The default model uses synthetic categorical probabilities on fixed sites. Exposure has no validated conversion to physical fabrication time. A trained policy's performance is specific to its model and task distribution.
+For a physical clock and a fixed normal probe, use a separate Gymnasium environment.
+
+```python
+import gymnasium as gym
+from atomfab_gym import StructureDesign, encode_action
+
+design = StructureDesign("one Si", 4, 3, target=(31,), initial=(32,))
+with gym.make("atomfab_gym/Irradiation-v0", design=design, manual=True, beam_keV=60.) as env:
+    obs, _ = env.reset(seed=971)
+    command = encode_action(0, 1, 3)
+    print(env.unwrapped.probabilities(command))
+    obs, reward, terminated, truncated, info = env.step(command)
+    print(info["event"], info["delivered_s"], info["hits"])
+```
+
+This calculation uses fitted thresholds for the three carbons around **one** substitutional Si. The [recoil workflow and validation](docs/irradiation.md) cover interacting and reconstructed specimens, force-provider comparisons and uncertainty. Quantitative fabrication rates for Si clusters remain unknown.
+
+The original site benchmark uses synthetic categorical probabilities on fixed sites. Exposure has no validated conversion to physical fabrication time. A trained policy's performance is specific to its model and task distribution.
 
 The [beam physics notebook](notebooks/beam_physics.ipynb) explores electron-impact MD under fixed normal incidence. The [atomistic guide](notebooks/graphene_environment_guide.ipynb) traces rate sampling and product verification. Other backends include distance priors, literature rates, guided MD, hybrid atomistic models and experimental model interfaces. Each has its own applicability checks. Isolated-dopant evidence does not establish transfer to interacting silicon structures. [Scientific models and limitations](docs/scientific-backends.md)
 

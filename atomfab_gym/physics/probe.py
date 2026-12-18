@@ -78,6 +78,7 @@ class ScanningProbe:
             raise ValueError("Expected a positive integer number of dwell slices")
         if np.shape(self.drift_A_s) != (3,) or not np.isfinite(self.drift_A_s).all():
             raise ValueError("Expected a finite lab-frame drift velocity in Å/s")
+        object.__setattr__(self, "drift_A_s", tuple(map(float, self.drift_A_s)))
 
     def flux(self, positions, focus, axis, box, pbc, loss_cross_sections):
         """Return local electrons/(Å² s) and primary-beam transmission at each nucleus."""
