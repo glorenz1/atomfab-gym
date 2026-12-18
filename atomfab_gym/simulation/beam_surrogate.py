@@ -4,8 +4,8 @@ from dataclasses import asdict
 from zipfile import BadZipFile
 
 import numpy as np
-from scipy.constants import elementary_charge
 
+from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.units import FS
 from .beam_transition_model import CollisionContext, EVENTS
 from atomfab_gym.physics.atomic_motion import AtomicMotion
@@ -32,7 +32,7 @@ def irradiate(dwell_s, current_pA, rng, rates, respond):
     return dict(
         requested_s=dwell_s,
         delivered_s=elapsed,
-        expected_electrons=elapsed * current_pA * 1e-12 / elementary_charge,
+        expected_electrons=incident_electrons(current_pA, elapsed),
         events=events,
         complete=bool(elapsed >= dwell_s),
     )

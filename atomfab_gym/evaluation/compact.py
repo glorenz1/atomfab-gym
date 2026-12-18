@@ -93,6 +93,7 @@ def _evaluate_episode(policy, env, seed):
     scope = "last accepted intact structure" if result["unresolved"] else "intact endpoint"
     product = b.terminal_damage_product
     if product is not None:
+        result["unresolved"] = not product["verified"]
         fraction = None
         scope = "unresolved vacancy"
         if product["verified"]:

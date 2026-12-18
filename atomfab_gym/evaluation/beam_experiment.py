@@ -85,10 +85,12 @@ def pair_exposure(info, pair, *, initial_info=None):
     r = info["action_receipt"]
     types = set(r["structural_types"])
     unstable = info["event"] == "unstable" or not r["numerically_stable"]
-    complete = not unstable and r["persistent_structural_damage"] is not None
-    status = "unstable" if unstable else "unresolved"
+    unsupported = info.get("response_supported") is False or r.get("outcome_status") == "unsupported"
+    complete = not (unstable or unsupported) and r["persistent_structural_damage"] is not None
+    status = "unstable" if unstable else "unsupported" if unsupported else "unresolved"
     exchange = unintended = unchanged = progress = None
-    if complete and r["topology_valid"] and "unverified_reciprocal_swap" not in types:
+    if (complete and r.get("outcome_status", "classified") == "classified"
+            and r["topology_valid"] and "unverified_reciprocal_swap" not in types):
         status = "classified"
         exchanges = info["changes"]["exchanges"]
         exchange = list(pair) in exchanges
@@ -101,7 +103,8 @@ def pair_exposure(info, pair, *, initial_info=None):
                 model=r["model"], exchange=exchange, unintended=unintended, unchanged=unchanged,
                 progress=progress, toward=None if progress is None else progress > 0,
                 persistent_damage=r["persistent_structural_damage"] if complete else None,
-                endpoint_damage=r["structural_damage"], topology_valid=r["topology_valid"],
+                endpoint_damage=None if unstable or unsupported else r["structural_damage"],
+                topology_valid=r["topology_valid"],
                 numerically_stable=r["numerically_stable"], hold_samples=r["hold_samples"],
                 failure=info["failure"], event=info["event"], pair_ids=list(pair),
                 struck_atom_ids=r["struck_atom_ids"], recoils=r["recoils"],

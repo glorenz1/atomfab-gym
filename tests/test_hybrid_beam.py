@@ -58,6 +58,8 @@ def test_unresolved_damage_counted_once(monkeypatch):
         assert calls==[1] and t and not tr and env.observation_space.contains(o)
         assert a['damage_budget_increment']==1 and a['sampled_event']=='modeled carbon knock-on' and a['damage_failure_kind']=='numerical failure'
         assert a['structural_product_status']=='unresolved damage product' and not a['realization_success'] and r<0
+        assert a["outcome_status"] == "unresolved"
+        assert "modeled_knock_on" in a["structural_types"] and "no_structural_change" not in a["structural_types"]
 
 
 @pytest.mark.parametrize('choice',[0,2])
@@ -86,6 +88,8 @@ def test_exchange_failure_no_retry(monkeypatch,numerical):
         assert len(a['sampled_events'])==1 and not a['sampled_events'][0]['realized']
         assert t==numerical and tr!=numerical and not a['goal_complete'] and e.observation_space.contains(o)
         assert a['action_category']==('numerical failure' if numerical else 'failed structural realization')
+        assert a["outcome_status"] == ("unstable" if numerical else "unresolved")
+        assert "no_structural_change" not in a["structural_types"]
 
 
 def test_multi_shared_carbon_and_domain_exit(monkeypatch):
@@ -99,6 +103,7 @@ def test_multi_shared_carbon_and_domain_exit(monkeypatch):
             _,i=close.reset(seed=2,options={'si_sites':[a,two],'goals':{'si_sites':(int(b.lattice.neighbors[a][0]),two)}})
             assert not i['model_applicability_mask'].any() and 'share' in i['literature_applicability_reason']
             _,_,t,tr,i=close.step(action(i));assert tr and not t and i['action_receipt']['exposure']['charged']==0
+            assert i["outcome_status"] == "unsupported" and not i["response_supported"]
         _,i=env.reset(seed=2);b=env.unwrapped
         # Start at the exact limit and select a physical channel moving closer.
         a=5;other=int(np.flatnonzero(b.graph_hops[a]==8)[-1])

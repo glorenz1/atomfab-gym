@@ -91,7 +91,16 @@ def test_damage_fraction_uses_reduced_structure(monkeypatch):
     assert result["damage"] and not result["completed"]
     assert result["structural_scope"] in ("verified vacancy product","unresolved vacancy")
     assert (result["target_fraction"] is None)==(result["structural_scope"]=="unresolved vacancy")
+    assert result["unresolved"] == (result["target_fraction"] is None)
     recorded = evaluate_policy(first_allowed, "adjacent_dimer", seed=1, return_replay=True)
     replay = recorded.pop("replay")
     assert recorded == result
     assert replay.frames and any(trace.type == "scatter3d" for trace in replay.data)
+
+    def rejected(*args):
+        raise ValueError("Product outside the verified basin")
+
+    monkeypatch.setattr("atomfab_gym.simulation.hybrid_products.realize_vacancy", rejected)
+    censored = evaluate_policy(first_allowed, "adjacent_dimer", seed=1)
+    assert censored["damage"] and censored["unresolved"] and censored["target_fraction"] is None
+    assert censored["delivered_s"] == result["delivered_s"]

@@ -148,7 +148,7 @@ class PreparedRecoil:
                 break
             response.pop("positions_A")
             if len(hits) >= max_hits and elapsed < dwell:
-                hits.append(dict(outcome="unresolved", reason="collision limit", damage=None, exchanges=()))
+                hits.append(dict(outcome="unresolved", time_s=elapsed, reason="collision limit", damage=None, exchanges=()))
                 break
         return elapsed, hits
 

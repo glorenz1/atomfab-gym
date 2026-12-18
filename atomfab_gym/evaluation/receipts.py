@@ -111,7 +111,7 @@ def action_receipt(env, cmd, before, old, raw_event, outcome, charged, reason, t
         product_si_sites=[int(s) for s in env.structure.site[env.species == 14]],
         verified_exchange=outcome["exchange_success"], synthetic_swap_atom_ids=pairs.get("synthetic_swap", []),
         structural_damage=outcome["structural_damage"], topology_valid=outcome["topology_valid"], goal_complete=outcome["goal_complete"],
-        numerically_stable=outcome["numerically_stable"],
+        numerically_stable=outcome["numerically_stable"], outcome_status=outcome["outcome_status"],
         structural_types=outcome["types"], registration_ambiguous="invalid_site_assignment" in pairs,
         endpoint_defect_atom_ids=pairs.get("bond_or_coordination_defect", []),
         **integrity, damage_budget_increment=damage_increment,

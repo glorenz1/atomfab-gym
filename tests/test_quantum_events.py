@@ -134,6 +134,8 @@ def test_real_quantum_archives(method, geometry):
             assert env.observation_space.contains(obs)
             if info["event"] == "unresolved":
                 assert trunc and not done and info["damage"] is None and not reward
+                assert info["outcome_status"] == "unresolved" and not info["damage_known"]
+                assert info["hits"][-1]["time_s"] == info["delivered_s"]
             if info["event"] == "exchange":
                 assert not info["continuation_supported"] and obs["si_at_site"][32]
                 assert done and reward == 1
@@ -225,6 +227,7 @@ def test_unforced_audit_controls_renewal_without_contributing_hazard(tmp_path):
     probe = ScanningProbe()
     t, hits = bank.expose(probe, s.positions[1], 1., np.random.default_rng(42))
     assert t < 1 and hits[0]["damage"] is None and hits[0]["reason"] == "unmeasured cell"
+    assert hits[0]["time_s"] == t
     assert bank.bounds(s.sections, "no change")["resolved"] == 0
     with pytest.raises(ValueError):
         EventLibrary(s, [], controls=[row, row])

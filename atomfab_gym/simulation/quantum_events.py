@@ -617,7 +617,7 @@ class EventLibrary:
         if i == len(marks):
             flat = np.searchsorted(unknown, rng.random()*unknown[-1], side="right")
             p, a, c = map(int, np.unravel_index(flat, self.study.sections.shape))
-            return wait, [dict(phase=p, atom=a, cell=c, outcome="unresolved",
+            return wait, [dict(phase=p, atom=a, cell=c, time_s=wait, outcome="unresolved",
                                reason="unmeasured cell", damage=None, exchanges=())]
         row = marks[i]
         phase, atom, cell, index = row["key"]

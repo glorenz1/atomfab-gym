@@ -22,10 +22,14 @@ from atomfab_gym.evaluation.structural_analysis import analyze, changes, classif
 from .lattice import Lattice
 
 
-_UNSUPPORTED_EVENTS = {
-    "unsupported collision response", "unsupported experimental action", "experimental realization failed",
-    "unsupported Putting Dune action", "Putting Dune realization failed",
-    "unsupported literature action", "literature realization failed",
+_INCOMPLETE_EVENTS = {
+    "unsupported collision response": "unsupported",
+    "unsupported experimental action": "unsupported",
+    "unsupported Putting Dune action": "unsupported",
+    "unsupported literature action": "unsupported",
+    "experimental realization failed": "unresolved",
+    "Putting Dune realization failed": "unresolved",
+    "literature realization failed": "unresolved",
 }
 _EXCHANGE_LABELS = {
     **dict.fromkeys(HYBRID_MODES, "Rate-sampled exchange with atomistic relaxation"),
@@ -681,7 +685,7 @@ class AtomicFabricationEnv(gym.Env):
         start_frames, past_damage = len(self.frames), self.damage_used
 
         backend_event, failure = self._apply_action(action)
-        unsupported = backend_event in _UNSUPPORTED_EVENTS
+        unsupported = backend_event in _INCOMPLETE_EVENTS
         dose = self._charge_exposure(backend_event)
         report = self._update_structure(original, old, backend_event)
         damage_increment = self.damage_used - past_damage
@@ -861,7 +865,7 @@ class AtomicFabricationEnv(gym.Env):
             return True, False, "goal complete"
         if self.damage_used >= c.damage_limit:
             return True, False, "damage limit"
-        if backend_event in _UNSUPPORTED_EVENTS:
+        if backend_event in _INCOMPLETE_EVENTS:
             return False, True, backend_event
         if self.mode in BEAM_MODES and c.exposure_budget - self.exposure < c.minimum_exposure * (1 - 1e-13):
             return False, True, "exposure budget"
@@ -891,6 +895,27 @@ class AtomicFabricationEnv(gym.Env):
             outcome.update(source="hybrid terminal product", atomistic_damage_product_known=product["verified"],
                            damage_classification=product["classification"], observation_scope="last intact specimen",
                            terminal_vacant_site_ids=product.get("vacant_sites", []))
+        # The last accepted geometry may predate the event. Its unchanged
+        # coordinates cannot establish a miss or rule out damage.
+        types = outcome["types"]
+        if not outcome["numerically_stable"]:
+            status = "unstable"
+        elif backend_event == "invalid":
+            status = "invalid"
+        elif backend_event in _INCOMPLETE_EVENTS:
+            status = _INCOMPLETE_EVENTS[backend_event]
+        elif (not outcome["topology_valid"] or "unverified_reciprocal_swap" in types
+              or (modeled and not outcome["atomistic_damage_product_known"])):
+            status = "unresolved"
+        else:
+            status = "classified"
+        outcome["outcome_status"] = status
+        if modeled:
+            types.append("modeled_knock_on")
+        if status != "classified" and status not in types:
+            types.append(status)
+        if (modeled or status != "classified") and "no_structural_change" in types:
+            types.remove("no_structural_change")
         return outcome
 
     def _step_info(self, success, report, unsupported):
@@ -916,12 +941,15 @@ class AtomicFabricationEnv(gym.Env):
             if entry["terminated"]:
                 info["termination_reason"] = "goal complete" if success else "episode terminated"
         else:
+            if self.mode in RATE_MODES and ledger is not None:
+                info["response_supported"] = ledger["supported"]
             if self.mode in HYBRID_MODES and outcome["modeled_knock_on"]:
                 info["terminal_damage_product"] = deepcopy(self.terminal_damage_product)
             info.update(action_receipt=UserDict(deepcopy(entry["action_receipt"])), changes=report,
                         reward_components=entry["components"], failure=entry["failure"],
                         structural_event=deepcopy(outcome), selected_action=deepcopy(cmd) if cmd else {})
-            for field in ("exchange_success", "topology_valid", "structural_damage", "goal_complete", "numerically_stable"):
+            for field in ("outcome_status", "exchange_success", "topology_valid", "structural_damage",
+                          "goal_complete", "numerically_stable"):
                 info[field] = outcome[field]
             # Gymnasium stacks plain dicts recursively, conflating missing ledger entries with zero.
             if key in info["selected_action"]:
@@ -948,6 +976,7 @@ class AtomicFabricationEnv(gym.Env):
             goal_complete=success, damage_used=self.damage_used, exchange_success=outcome["exchange_success"],
             topology_valid=outcome["topology_valid"], structural_damage=outcome["structural_damage"],
             numerically_stable=outcome["numerically_stable"], final_event_types=outcome["types"],
+            outcome_status=outcome["outcome_status"],
             unassigned_sites=int(np.sum(self.structure.site < 0)), synthetic_damage_events=self.synthetic_damage,
             atomistic_damage_events=self.damage,
         )

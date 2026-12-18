@@ -232,6 +232,11 @@ def test_pair_classification_keeps_unverified_and_unstable_events_separate():
     assert unknown["status"] == "unresolved" and unknown["progress"] is unknown["exchange"] is None
     failed = pair_exposure(dict(info, event="unstable"), pair, initial_info=start)
     assert failed["status"] == "unstable" and failed["persistent_damage"] is failed["toward"] is None
+    receipt["structural_types"] = ["no_structural_change"]
+    censored = pair_exposure(dict(info, response_supported=False), pair, initial_info=start)
+    assert censored["status"] == "unsupported"
+    assert censored["unchanged"] is censored["exchange"] is censored["persistent_damage"] is None
+    assert censored["endpoint_damage"] is None
 
 
 def test_fixed_thermal_scan_reproduces_collision_records():

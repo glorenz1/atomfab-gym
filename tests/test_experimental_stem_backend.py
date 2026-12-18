@@ -37,6 +37,8 @@ def test_gym_and_abstention(tmp_path):
         and info["episode_summary"]["delivered_beam_s"] == 0
     )
     assert info["exposure"] == 0 and str(base.np_random.bit_generator.state) == rng
+    assert info["outcome_status"] == info["episode_summary"]["outcome_status"] == "unsupported"
+    assert info["action_receipt"]["structural_types"] == ["unsupported"]
     np.testing.assert_array_equal(before, base.md["unwrapped"])
     env.save(tmp_path / "ep.npz")
     restored = CompactBeamActions.load(tmp_path / "ep.npz")

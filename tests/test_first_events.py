@@ -1,4 +1,5 @@
 """The counts below are artificial unit-test inputs, never a calibration."""
+from contextlib import closing
 from dataclasses import replace
 from importlib.resources import files
 import json
@@ -46,6 +47,22 @@ def test_common_entry_and_seeded_irradiation():
             direct = IrradiationEnv(d, manual=True)
             direct.reset(seed=971)
             np.testing.assert_equal(env.step(A), direct.step(A))
+
+
+@pytest.mark.parametrize("mode", ["ansi", "rgb_array"])
+def test_irradiation_render_keeps_last_intact_map_on_censoring(mode):
+    with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation", design=PAIR, manual=True,
+                  render_mode=mode, probe=PROBE, measurements=MeasuredRates(**document())) as env:
+        env.reset(seed=1)
+        initial = env.render()
+        _, _, terminated, truncated, info = env.step(A)
+        assert not terminated and truncated and info["outcome_status"] == "unresolved"
+        if mode == "ansi":
+            assert "last intact Si [31, 33]" in env.render() and "beam on 0 s" in initial
+            assert env.render() != initial
+        else:
+            assert initial.dtype == np.uint8 and initial.shape[-1] == 3 and np.ptp(initial) > 0
+            np.testing.assert_array_equal(env.render(), initial)
 
 
 def test_command_bounds_and_real_library():
@@ -98,10 +115,20 @@ def test_shared_carbon_one_clock_two_different_branches():
                 assert bool(reward) == (silicon_sites(end) == (32, 33))
                 if info["event"] == "unresolved":
                     assert info["damage"] is None and truncated
+                    assert not info["damage_known"] and info["outcome_status"] == "unresolved"
                 seen.add(info["event"])
                 return silicon_sites(end), info["delivered_s"], info["damage"]
             assert draw(A) == draw(B)
         assert seen == {"exchange", "unintended exchange", "damage", "unresolved", "miss"}
+
+
+def test_vector_damage_mask_distinguishes_unknown_from_false():
+    with closing(gym.vector.SyncVectorEnv([lambda: measured(document())] * 2)) as env:
+        env.reset(seed=0)
+        *_, info = env.step([A, 0])
+        assert info["outcome_status"].tolist() == ["classified", "unsupported"]
+        assert info["damage_known"].tolist() == [True, False]
+        assert not info["damage"][0]
 
 
 def test_missing_focus_and_censoring_are_not_misses():

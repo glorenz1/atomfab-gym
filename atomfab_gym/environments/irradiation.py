@@ -26,11 +26,14 @@ class IrradiationEnv(gym.Env):
     Actions pack Si slot, neighbor slot and 1–3 dwell units. Reward is one
     on intact completion and zero otherwise. Report physical costs separately.
     """
-    metadata = {"render_modes": []}
+    metadata = {"render_modes": ["ansi", "rgb_array"], "render_fps": 3}
 
     def __init__(self, design, settings=RunSettings(), *, manual=False, beam_keV=60.,
-                 probe=None, recoil=None, bond_A=None, max_hits=100, measurements=None):
+                 probe=None, recoil=None, bond_A=None, max_hits=100, measurements=None, render_mode=None):
         super().__init__()
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError("Choose ansi or rgb_array rendering")
+        self.render_mode = render_mode
         self.design, self.settings, self.manual = design, settings, manual
         self.beam_keV, self.recoil = beam_keV, recoil
         if design.sensitive or settings.scenario != "fabrication":
@@ -116,6 +119,20 @@ class IrradiationEnv(gym.Env):
 
     def action_masks(self):
         return self._legal.copy() if self._coverage is None else self._legal & self._coverage
+
+    def render(self):
+        """Show the last accepted site map, including after a censored hit."""
+        if self.render_mode is None:
+            return None
+        if not hasattr(self, "_atoms"):
+            raise gym.error.ResetNeeded("Reset before rendering")
+        current = self.species[self._atoms] == 14
+        if self.render_mode == "ansi":
+            return (f"{self.design.name} | last intact Si {np.flatnonzero(current).tolist()} "
+                    f"| target {list(self.design.target)} | actions {self.steps}/{self.settings.actions} "
+                    f"| exposure {self.exposure}/{self.settings.exposure} | beam on {self.beam_on_s:g} s")
+        from atomfab_gym.visualization.report_html import lattice_rgb
+        return lattice_rgb(self.lattice, current, self.target, ~self.protected, np.zeros_like(self.target))
 
     def _observe(self):
         # Refresh once per transition. Queries can reuse the inverse site map and mask.
@@ -281,7 +298,8 @@ class IrradiationEnv(gym.Env):
                     event = "exchange" if pairs == (pair,) else "unintended exchange"
         elif event == "no change":
             event = "miss"
-        damage = last.get("damage", None if event == "unsupported" else False)
+        status = event if event in ("unsupported", "unresolved", "invalid") else "classified"
+        damage = last.get("damage", False) if status == "classified" else None
         success = not violation and damage is False and bool(self.target[self.sites[:self.design.dopant_count]].all())
         terminated = bool(success or damage or violation)
         truncated = not terminated and (event == "unresolved" or no_successor or self.steps >= self.settings.actions
@@ -293,7 +311,9 @@ class IrradiationEnv(gym.Env):
             info["continuation_supported"] = False
         if event == "unsupported":
             info["reason"] = "Unmeasured focus or dwell for this preparation"
-        info.update(event=event, intended_pair=pair, focus_A=focus, hits=hits, success=success,
+        # Vector environments can coerce None to False when stacking booleans.
+        info.update(event=event, outcome_status=status, damage_known=damage is not None,
+                    intended_pair=pair, focus_A=focus, hits=hits, success=success,
                     damage_source=("measured first-change counts" if measured else
                                    "modeled carbon knock-on" if self.recoil is None else "held MD response")
                                   if damage else None,
