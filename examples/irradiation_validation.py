@@ -9,10 +9,44 @@ import numpy as np
 from atomfab_gym import IrradiationEnv, StructureDesign
 from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.evaluation.beam_experiment import probability_summary
-from atomfab_gym.physics.literature_rates import DFT, FIT, event_sections
+from atomfab_gym.physics.literature_rates import DFT, FIT, EFFECTIVE_FWHM_A, VZ2, event_sections, normal_flux
 from atomfab_gym.physics.probe import ScanningProbe
+from atomfab_gym.simulation.first_events import competing
 
 SEED = 971
+
+
+def sensitivity():
+    """Fixed C32 focus until first change or 30 s. Perturbations are not priors."""
+    lat = Lattice(4, 3, bond=1.42)
+    sites = lat.neighbors[31]
+    beam = ScanningProbe(fwhm_A=EFFECTIVE_FWHM_A)
+    for energy in (55, 60):
+        print(energy, "keV: no change, intended, other, damage | expected live seconds")
+
+        def evaluate(label, probe=beam, thresholds=FIT, variance=VZ2, exchange_barn=None):
+            flux = normal_flux(probe, lat.positions[sites], lat.positions[32], lat.box, lat.pbc)
+            exchange, loss = event_sections(energy, thresholds=thresholds, variance=variance)
+            if exchange_barn is not None:
+                exchange = exchange_barn * 1e-8
+            rates = [exchange * flux[sites == 32].sum(), exchange * flux[sites != 32].sum(),
+                     loss * flux.sum()]
+            p = competing(rates, 30.)
+            print(label, np.round(p, 7), round((1-p[0])/sum(rates), 4))
+
+        evaluate("fit")
+        for sign in (-1, 1):
+            evaluate(f"current {sign:+}", replace(beam, current_pA=35+sign*10))
+            evaluate(f"width {sign:+}", replace(beam, fwhm_A=beam.fwhm_A*(1+sign*.1)))
+            evaluate(f"variance {sign:+}", variance=VZ2*(1+sign*.1))
+            evaluate(f"lower {sign:+}", thresholds=(FIT[0]+sign*.1, FIT[1]))
+            evaluate(f"upper {sign:+}", thresholds=(FIT[0], FIT[1]+sign*.1))
+        evaluate("DFT thresholds", thresholds=DFT)
+        evaluate("1.1 Å FWHM hypothesis", replace(beam, fwhm_A=1.1))
+        if energy == 60:
+            # Alternative interpretations of the same 38 waiting doses (Susi, Table I).
+            for dose in (97.11, 289.44373, 327.17213):
+                evaluate(f"jump dose {dose}", exchange_barn=38/dose)
 
 
 def isolated(n):
@@ -88,9 +122,12 @@ def impulses(potential):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isolated", type=int, default=10000)
+    parser.add_argument("--sensitivity", action="store_true", help="deterministic first-change contrasts")
     parser.add_argument("--impacts", type=int, default=0, help="independent dwells per layout, requires [physics]")
     parser.add_argument("--impulses", choices=("tersoff", "erhart-albe", "gfn1-xtb"))
     args = parser.parse_args()
+    if args.sensitivity:
+        sensitivity()
     if args.isolated:
         isolated(args.isolated)
     if args.impacts:

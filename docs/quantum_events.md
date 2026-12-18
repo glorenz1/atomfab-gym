@@ -57,12 +57,12 @@ with IrradiationEnv(design, manual=True, beam_keV=80., probe=probe, recoil=bank)
     obs, info = env.reset(seed=971, options={"positions_A": bank.positions})
     slot = obs["neighbors"][31].tolist().index(32)
     action = encode_action(0, slot, 1)
-    print(env.probabilities(action))  # empirical clock, includes unresolved
+    print(env.rate_report(action))  # empirical clock, unresolved mass and simultaneous limits
     obs, reward, terminated, truncated, info = env.step(action)
     print(info["event"], info["damage"], info["delivered_s"], info["hits"])
 ```
 
-An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching.
+An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching. See [command-level limits and the measurement plan](transition_rates.md).
 
 For **offline** acquisition install `tblite==0.8.0` in the base environment and run
 

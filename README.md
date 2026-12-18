@@ -6,7 +6,7 @@ AtomFab Gym is an open-source Gymnasium environment for reinforcement learning a
 
 *In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
 
-On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The original `Fabrication-v0` benchmark samples synthetic exchanges, misses and damage. For physical studies, [Irradiation-v0](docs/irradiation.md) offers a fast isolated-Si rate model and optional recoil dynamics for interacting Si. A [quantum event library](docs/quantum_events.md) can replay small, explicitly bounded irradiation studies without evaluating forces at each step.
+On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The same [Gymnasium interface](docs/transition_rates.md) supports fast synthetic benchmarks, a fitted isolated-Si model and [quantum event libraries](docs/quantum_events.md) that replay specific irradiation studies without evaluating forces at each step.
 
 ## Installation
 
@@ -141,22 +141,31 @@ The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")`
 
 ## Simulation backends and scientific limitations
 
-For a physical clock and a fixed normal probe, use a separate Gymnasium environment.
+Choose the clock with `gym.make("atomfab_gym/Fabrication-v0", backend=...)`. The three choices share site observations, action encoding and the Gymnasium step interface.
+
+| Backend | Source of transitions | Exposure |
+|---|---|---|
+| `"fast"` (default) | Synthetic benchmark | Abstract units |
+| `"hybrid"` | Same proposals with a short JAX MD check | Abstract units |
+| `"irradiation"` | Isolated-Si fit, an explicit recoil model, a quantum event library or a measured first-event table | Requested dwell units and actual beam-on seconds |
+
+For a fixed normal probe, inspect the rates before stepping.
 
 ```python
 import gymnasium as gym
 from atomfab_gym import StructureDesign, encode_action
 
 design = StructureDesign("one Si", 4, 3, target=(31,), initial=(32,))
-with gym.make("atomfab_gym/Irradiation-v0", design=design, manual=True, beam_keV=60.) as env:
+with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation",
+              design=design, manual=True, beam_keV=60.) as env:
     obs, _ = env.reset(seed=971)
     command = encode_action(0, 1, 3)
-    print(env.unwrapped.probabilities(command))
+    print(env.unwrapped.rate_report(command))
     obs, reward, terminated, truncated, info = env.step(command)
     print(info["event"], info["delivered_s"], info["hits"])
 ```
 
-This calculation uses fitted thresholds for the three carbons around **one** substitutional Si. The [recoil workflow and validation](docs/irradiation.md) cover interacting and reconstructed specimens, force-provider comparisons and uncertainty. Quantitative fabrication rates for Si clusters remain unknown.
+The original `Irradiation-v0` ID still works. This example uses fitted thresholds for the three carbons around **one** substitutional Si. The fit has no validated joint confidence interval. See [rate limits, sensitivity and new measurements](docs/transition_rates.md) and the [recoil validation](docs/irradiation.md). Quantitative rates for interacting Si remain unestablished.
 
 The original site benchmark uses synthetic categorical probabilities on fixed sites. Exposure has no validated conversion to physical fabrication time. A trained policy's performance is specific to its model and task distribution.
 

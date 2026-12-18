@@ -1,5 +1,17 @@
 # CPU regression and reproducibility
 
+## Unified fabrication and first-event rates
+
+The [rate and measurement guide](transition_rates.md) describes the supported preparations and the sensitivity experiment. The reference for this comparison is [467fc11](https://github.com/glorenz1/atomfab-gym/tree/467fc11fd1b2597d650346d841e53b97d401c2f9). No new force calculations enter the event libraries.
+
+The 0.7.0.dev0 CPU suite passed **300 tests in 202.45 seconds** on Python 3.11.5, including the edited-policy starter notebook and checkpoint replay. The 76 warnings concerned Gymnasium space bounds, normalization and wrapper checks. Use `python -m pytest -q` with the test, notebook and PPO extras.
+
+Using the same 4 × 3 one-hop target, compare seeded resets and identical legal commands until termination or truncation. The two versions agreed across **688 steps** on observation bytes, rewards, end flags, event labels, matching distance, exposure and delivered time. The check covered 208 fast, 40 hybrid, 290 isolated, 50 GFN1 single, 50 GFN1 pair and 50 DFTB pair steps. The hybrid case used ten seeds and the others used fifty each.
+
+The new regression checks cover both Gymnasium entry points, a real archived exchange, the two possible owners of a shared carbon, unsupported commands, missing branch records, ambiguous changes, zero counts and public mask isolation. The measurement fixtures are artificial software tests. Additional numerical checks covered 15,219 assignments of ambiguous counts and 48 foci × four widths × four dwells in each of four controlled libraries. The fifth library, isolated DFTB, still fails its unforced control.
+
+On a shared CPU host, two runs of seven 250-call batches gave median process times of 629–637 µs for a reset and one cached GFN1 single command. A probability query took 53–54 µs. Adding conditional bounds brought the query to 565–576 µs. The bounds are computed only on request. These checks use a small repeated preparation and do not include the offline cost of building a library.
+
 ## Irradiation study
 
 The [model audit and validation](irradiation.md) includes fixed-command kinetics, comparisons with measurements and published DFT mechanisms, two classical potentials, the archived tight-binding collision, controls, integration and thermal convergence, and 48- and 192-atom specimens. The reference at `28e3492` passed 262 CPU tests in 223.32 seconds. The 0.7.0.dev0 working tree passed **276 tests in 252.16 seconds** with 76 warnings. The wheel passed dependency checks and the documented irradiation examples in separate Python 3.11 base and physics installations outside the repository. The base workflow loaded no JAX, JAX MD, PyTorch or tblite.
