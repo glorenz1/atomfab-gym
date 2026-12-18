@@ -62,13 +62,14 @@ with IrradiationEnv(design, manual=True, beam_keV=80., probe=probe, recoil=bank)
     print(info["event"], info["damage"], info["delivered_s"], info["hits"])
 ```
 
-An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching. See [command-level limits and the measurement plan](transition_rates.md).
+An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching. See [command-level limits and the measurement plan](../transition_rates.md).
 
-For **offline** acquisition install `tblite==0.8.0` in the base environment and run
+For **offline** acquisition install `.[reactive]` from the repository root and run
 
 ```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python examples/quantum_events.py --refine 1 --output /tmp/new-events.json
-python examples/quantum_events.py --input /tmp/new-events.json
+out=$(mktemp -d)
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python examples/quantum_events.py --refine 1 --output "$out/new-events.json"
+python examples/quantum_events.py --input "$out/new-events.json"
 ```
 
 A worker uses the complete preparation from the archive and the next independent draw. Each calculation can take minutes. A new archive gets a new hash and a fresh clock cache. The query heuristic ranks collision rate divided by one plus the trial count and doubles priority for mixed or ambiguous cells. This scheduling preference never enters a transition weight. Reconsider the electronic method or numerical tolerances when repeated trials remain unresolved. The application must record failed calculations, including interrupted jobs, with `study.failure(key, reason)` instead of selectively omitting them.

@@ -87,16 +87,20 @@ class Lattice:
     def diameter(self):
         return self.hops.max()
 
+    def _editable_graph(self, editable):
+        allowed = np.zeros(len(self.ids), dtype=bool)
+        allowed[list(editable)] = True
+        if allowed.all():
+            return self.topology
+        graph = self.topology.multiply(allowed[:, None]).multiply(allowed).tocsr()
+        graph.eliminate_zeros()
+        return graph
+
     def target_distances(self, editable, sites):
         """N by K exact distances to this target, cached for the current drawing."""
         key = tuple(editable), tuple(sites)
         if key != self._distance_key:
-            allowed = np.zeros(len(self.ids), dtype=bool)
-            allowed[list(editable)] = True
-            graph = self.topology
-            if not allowed.all():
-                graph = graph.multiply(allowed[:, None]).multiply(allowed).tocsr()
-                graph.eliminate_zeros()
+            graph = self._editable_graph(editable)
             distances = shortest_path(graph, directed=False, unweighted=True, indices=list(sites)).T
             distances.flags.writeable = False
             self._distances, self._distance_key = distances, key
@@ -108,10 +112,7 @@ class Lattice:
     def graph(self, editable):
         if len(editable) == len(self.ids):
             return self.hops
-        adj = self.adj.copy()
-        locked = ~np.isin(self.ids, editable)
-        adj[locked, :] = adj[:, locked] = False
-        return shortest_path(adj, directed=False, unweighted=True)
+        return shortest_path(self._editable_graph(editable), directed=False, unweighted=True)
 
     def validate(self, target, *, max_dopants=3):
         initial, sites, region = map(tuple, (target.initial, target.sites, target.editable))
@@ -162,9 +163,14 @@ def match(hops, current, target):
     return int(distances[best].sum()), target[choices[best]], distances[best]
 
 
-def matching_distance(target_costs, occupied):
+def assignment_cost(target_costs, occupied):
+    """Minimum sum for a one-to-one assignment, including fractional costs."""
     costs = target_costs[np.asarray(occupied)]
-    return int(costs[linear_sum_assignment(costs)].sum())
+    return costs[linear_sum_assignment(costs)].sum()
+
+
+def matching_distance(target_costs, occupied):
+    return int(assignment_cost(target_costs, occupied))
 
 
 def split_for(sites):

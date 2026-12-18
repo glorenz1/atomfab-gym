@@ -15,7 +15,7 @@ Dark sites are substitutional silicon. The fused hexagons share a bond, the 28-s
 | Ring | 28 | 8 × 6 (192) | 14 | 67.0% | 56 / 98 |
 | UTK | 50 | 26 × 6 (624) | 20 | 66.5% | 80 / 140 |
 
-The UTK notebook trains both agents and lets you select a controller and an episode to inspect the target, initial state, final state and individual beam commands. [UTK training and animation](../examples/utk.ipynb)
+The UTK notebook trains both agents and lets you select a controller and an episode to inspect the target, initial state, final state and individual beam commands. [UTK training and animation](../../examples/utk.ipynb)
 
 ## Evaluation protocol
 
@@ -26,6 +26,8 @@ Each design was exported through the designer and frozen in a fingerprinted decl
 - **Greedy** maximizes one-step reduction of minimum matching distance and prefers the cheapest command on a tie. **Graph planning** weights paths by the published exposure and damage law and accounts for possible stray exchanges. Both are observation-only, untrained references.
 
 ### Outcomes across randomized starts
+
+These pre-0.7.1 tables report **completed-build efficiency**. They do not report the newer [all-attempt efficiency or paired savings](../evaluation.md#which-attempts-count). All trials were valid, so including invalid trials in cost means would leave the reported values unchanged.
 
 Each row contains 12 valid trials. Exact completions were also damage-free completions because the first damage event terminates a trial. Damage and budget stops are trial totals. Accuracy, final hops, exposure and actions are means over all trials, including incomplete ones. Efficiency is the mean of each completed trial's initial hops divided by its exposure or action count. A dash means no trial qualified.
 
@@ -114,7 +116,7 @@ python -m pip install ".[notebook]"
 python -m jupyter lab notebooks/interactive_fabrication.ipynb
 ```
 
-Draw in the target layer or import your own JSON drawing. Choose start hops and budgets, generate and validate a preview, then run the remaining cells. To train both UTK agents and compare them on the original evaluation seeds, open the UTK notebook and run all cells. [Interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb) · [UTK training and evaluation](../examples/utk.ipynb)
+Draw in the target layer or import your own JSON drawing. Choose start hops and budgets, generate and validate a preview, then run the remaining cells. To train both UTK agents and compare them on the original evaluation seeds, open the UTK notebook and run all cells. [Interactive fabrication notebook](../../notebooks/interactive_fabrication.ipynb) · [UTK training and evaluation](../../examples/utk.ipynb)
 
 ```sh
 python -m pip install ".[notebook,ppo]"
@@ -123,4 +125,4 @@ python -m jupyter lab examples/utk.ipynb
 
 ## Scope and limitations
 
-The fast simulator samples synthetic substitutional exchanges and damage. It supplies an editable-graph reachability check. Experimental feasibility, thermal stability and physical fabrication time require independent evidence. Exposure units have no calibrated duration, and physical time is null in every synthetic report. Local evaluation assumes trusted policy code. Historical beam physics, fixed benchmarks and research records retain their separate domains. [Scientific backends](scientific-backends.md) · [Third-party notices](../licenses/NOTICES.txt)
+The fast simulator samples synthetic substitutional exchanges and damage. It supplies an editable-graph reachability check. Experimental feasibility, thermal stability and physical fabrication time require independent evidence. Exposure units have no calibrated duration, and physical time is null in every synthetic report. Local evaluation assumes trusted policy code. Historical beam physics, fixed benchmarks and research records retain their separate domains. [Scientific backends](../scientific-backends.md) · [Third-party notices](../../licenses/NOTICES.txt)

@@ -189,7 +189,7 @@ $$
 
 Its expectation over the selection is the equally weighted PBE census of the twelve fixed inputs, regardless of prediction errors. The exchange diagnostic is 0.461 barn. Even before uncertainty from drawing this pool, ten reference labels are missing. The finite-pool verified contribution can be anywhere from 0.204 to 2.246 barns. One selection cannot estimate its own variance. Do not add this number to the primary estimate, normalize the signed vector, or insert the record into a clock as an ordinary draw.
 
-The installed [audit archive](../atomfab_gym/data/paired_recoil_audit.json) contains both matched prefixes, unforced controls, the proposal, the independent selected record and trajectory hashes. The selected record stays outside both prefixes. To reproduce the primary analysis and the selection, use the imports above and run
+The installed [audit archive](../../atomfab_gym/data/paired_recoil_audit.json) contains both matched prefixes, unforced controls, the proposal, the independent selected record and trajectory hashes. The selected record stays outside both prefixes. To reproduce the primary analysis and the selection, use the imports above and run
 
 ```python
 import json

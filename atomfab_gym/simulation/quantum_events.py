@@ -4,7 +4,6 @@ Each library is conditional on one registered preparation and one electronic
 method. A recorded impulse or a hand-picked trajectory is not a random trial.
 """
 from collections import Counter, defaultdict
-from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,7 +17,7 @@ from atomfab_gym.evaluation.structural_analysis import analyze
 from atomfab_gym.physics.literature_rates import normal_flux
 from atomfab_gym.physics.probe import ElasticCollisions
 from atomfab_gym.physics.units import FS
-from .collision_response import AXIS, classify, endpoint, next_hit, verify_product
+from .collision_response import AXIS, classify, endpoint, local_cache, next_hit, verify_product
 from .first_events import probabilities, uncertainty
 
 
@@ -285,6 +284,14 @@ class EventLibrary:
         self._snapshot = _encoded(dict(model=self.model_id, protocol=params, controls=controls,
                                        records=[r for g in grouped.values() for r in g]))
         self.digest = sha256(self._snapshot).hexdigest()
+        self._clock = local_cache(self._clock, 128)
+
+    def __getstate__(self):
+        return {k: v for k, v in vars(self).items() if k != "_clock"}
+
+    def __setstate__(self, state):
+        vars(self).update(state)
+        self._clock = local_cache(self._clock, 128)
 
     def _check_product(self, row):
         changed = row["outcome"] in ("exchange", "buckling inversion")
@@ -556,7 +563,6 @@ class EventLibrary:
                     resolved=float(resolved), unresolved=float(ambiguous),
                     unmeasured=float(missing), interval=(float(lower), float(upper+missing)))
 
-    @lru_cache(maxsize=128)
     def _clock(self, probe, focus):
         self._require_controls()
         weights = self.hazards(probe, focus)

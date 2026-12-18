@@ -1,6 +1,6 @@
 # Irradiation models and validation
 
-Start with [transition rates and applicability](transition_rates.md) for the shared Gymnasium interface, sensitivity tests and measurement protocol. For offline quantum calculations, collision-rate integration and the limits of event reuse, see the [quantum event study](quantum_events.md).
+Start with [transition rates and applicability](../transition_rates.md) for the shared Gymnasium interface, sensitivity tests and measurement protocol. For offline quantum calculations, collision-rate integration and the limits of event reuse, see the [quantum event study](quantum_events.md).
 
 ## Reference and audit
 

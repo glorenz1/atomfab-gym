@@ -1,7 +1,7 @@
 """Risk- and dose-weighted graph planning for the declared surrogate kernel."""
 import numpy as np
 from scipy.sparse.csgraph import dijkstra
-from scipy.optimize import linear_sum_assignment
+from atomfab_gym.environments.lattice import assignment_cost
 
 
 def exposure_cost(dose, damage, unintended):
@@ -26,11 +26,7 @@ def dose_action(env):
         env.planning_cost = _cost_to_goal(env)
     costs = env.planning_cost
     si = env.transitions.site_of_atom[:env.transitions.count]
-    def distance(sites):
-        matrix = costs[sites]
-        return float(matrix[linear_sum_assignment(matrix)].sum())
-
-    before = distance(si)
+    before = assignment_cost(costs, si)
     best = None
     for slot, atom in enumerate(env.slots):
         moves = np.flatnonzero(env.legal[slot])
@@ -38,7 +34,7 @@ def dose_action(env):
         for direction in moves:
             moved = si.copy()
             moved[atom] = env.lattice.neighbors[si[atom],direction]
-            gains.append(before-distance(moved))
+            gains.append(before-assignment_cost(costs, moved))
         for i,direction in enumerate(moves):
             site = env.lattice.neighbors[si[atom],direction]
             rates = env.sensitive_rates if env.synthetic and env.sensitive[site] else env.rates

@@ -7,6 +7,7 @@ import numpy as np
 
 from atomfab_gym.environments.goals import FabricationGoal, load_goals, save_goals
 from atomfab_gym.environments.lattice import Lattice
+from .report_html import lattice_projection
 
 
 class LatticeEditor:
@@ -387,8 +388,7 @@ class StructureDesigner(LatticeEditor):
 
     def refresh(self):
         lat, layers = self.lattice, self.layers
-        xy = lat.positions[:, :2]
-        bonds = lat.edges[np.linalg.norm(xy[lat.edges[:, 0]] - xy[lat.edges[:, 1]], axis=1) < lat.bond*1.01]
+        xy, bonds = lattice_projection(lat)
         lines = [p for i, j in bonds for p in (xy[i], xy[j], (None, None))]
         target = sorted(layers["Target Si"])
         with self.figure.batch_update():

@@ -5,7 +5,7 @@ from gymnasium import spaces
 
 from atomfab_gym.evaluation.structure_rewards import StructureRewards, custom_terms
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES, STOCHASTIC
-from .actions import decode_action, fabrication_spaces
+from .actions import decode_action, fabrication_spaces, site_observation
 from .assembly import GrapheneStructureEnv
 from .design import RunSettings, StructureDesign, episode_target
 from .lattice import Lattice, matching_distance
@@ -169,12 +169,10 @@ class FabricationEnv(gym.Env):
 
     def _observe(self):
         sim = self.sim
-        obs = dict(si_at_site=sim.current.astype(np.int8), target_si=sim.target_mask[None].astype(np.int8),
-                    protected=(~sim.editable).astype(np.int8),
-                    atom_at_site=np.argsort(sim.transitions.site_of_atom).astype(np.int32),
-                    neighbors=self.lattice.neighbors.astype(np.int32),
-                    budget=np.array([sim.budget-sim.steps, sim.dose_limit-sim.exposure], np.int32),
-                    site_rates=self._rates.copy(), action_mask=self.action_masks().astype(np.int8))
+        obs = site_observation(self.lattice, sim.current, sim.target_mask, ~sim.editable,
+                               np.argsort(sim.transitions.site_of_atom),
+                               budget=np.array([sim.budget - sim.steps, sim.dose_limit - sim.exposure], np.int32),
+                               site_rates=self._rates.copy(), action_mask=self.action_masks().astype(np.int8))
         if sim.mode == "hybrid":
             obs.update(positions=sim.positions, velocities=sim.transitions.velocities.copy(), forces=sim.forces)
         return obs

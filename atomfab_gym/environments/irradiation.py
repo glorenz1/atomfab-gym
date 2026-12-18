@@ -1,5 +1,4 @@
 """Feedback-blanked normal irradiation of substitutional silicon in graphene."""
-from functools import lru_cache
 
 import gymnasium as gym
 import numpy as np
@@ -8,9 +7,9 @@ from gymnasium import spaces
 from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.literature_rates import EFFECTIVE_FWHM_A, site_hazards
 from atomfab_gym.physics.probe import ScanningProbe
-from atomfab_gym.simulation.collision_response import next_hit
+from atomfab_gym.simulation.collision_response import local_cache, next_hit
 from atomfab_gym.simulation.first_events import MeasuredRates, probabilities
-from .actions import decode_action, fabrication_spaces
+from .actions import decode_action, fabrication_spaces, site_observation
 from .design import RunSettings, episode_target
 from .lattice import Lattice, matching_distance
 
@@ -85,8 +84,32 @@ class IrradiationEnv(gym.Env):
             if not np.any(self._coverage & (~self.protected[dest]).repeat(3)):
                 raise ValueError("No measured command within the allowed focus and dwell range")
         self._done = True
+        self._init_cache()
 
-    @lru_cache(maxsize=16)
+    def _init_cache(self):
+        # A decorator on the class would retain every recent environment as a key.
+        self._prepare = local_cache(self._prepare, 16)
+        self._channels = local_cache(self._channels, 512)
+
+    def __getstate__(self):
+        return {k: v for k, v in vars(self).items() if k not in ("_prepare", "_channels")}
+
+    def __setstate__(self, state):
+        vars(self).update(state)
+        self._init_cache()
+        if "costs" in state and "initial_distance" not in state:
+            # Older in-progress snapshots cached paths through protected sites.
+            editable = self.lattice.ids[~self.protected]
+            self.costs = self.lattice.target_distances(editable, self.design.target)
+            self.initial_distance = (matching_distance(self.costs, self.design.initial) if self.manual
+                                     else self.settings.displacement)
+
+    def close(self):
+        self._prepare.cache_clear()
+        self._channels.cache_clear()
+        self.prepared = None
+        self._done = True
+
     def _prepare(self, coordinates, keV, cutoff):
         x = np.frombuffer(coordinates, dtype=np.float64).reshape(-1, 3)
         return self.recoil.prepare(self.lattice, self.species, x, keV, cutoff)
@@ -99,7 +122,7 @@ class IrradiationEnv(gym.Env):
             raise ValueError("Custom persistent-ID positions require a manual recoil start")
         start = episode_target(self.design, self.settings, self.np_random, manual=self.manual, lattice=self.lattice)
         self.sites = np.r_[start.initial, np.flatnonzero(~np.isin(self.lattice.ids, start.initial))]
-        self.costs = self.lattice.target_distances(self.lattice.ids, start.sites)
+        self.costs = self.lattice.target_distances(start.editable, start.sites)
         self.positions = self.lattice.positions[self.sites].copy()
         if self.recoil is not None:
             self.positions[self.species == 14, 2] += .15  # symmetry-breaking relaxation seed
@@ -113,6 +136,7 @@ class IrradiationEnv(gym.Env):
             self.positions = self.prepared.positions
         self.steps = self.exposure = 0
         self.beam_on_s = 0.
+        self.initial_distance = matching_distance(self.costs, self.sites[:self.design.dopant_count])
         self._done = False
         obs = self._observe()
         return obs, self._info(obs)
@@ -143,14 +167,19 @@ class IrradiationEnv(gym.Env):
         editable = ~(silicon[dest] | self.protected[dest])
         available = np.arange(1, 4) <= self.settings.exposure - self.exposure
         self._legal = (editable[..., None] & available & (not self._done)).ravel()
-        return dict(si_at_site=silicon.astype(np.int8),
-                    target_si=self.target[None].astype(np.int8), protected=self.protected.astype(np.int8),
-                    atom_at_site=self._atoms.copy(), neighbors=self.lattice.neighbors.astype(np.int32),
-                    positions_A=self.positions.copy(), action_mask=self.action_masks().astype(np.int8),
-                    budget=np.array([self.settings.actions-self.steps, self.settings.exposure-self.exposure], np.int32))
+        return site_observation(self.lattice, silicon, self.target, self.protected, self._atoms,
+                                positions_A=self.positions.copy(), action_mask=self.action_masks().astype(np.int8),
+                                budget=np.array([self.settings.actions - self.steps,
+                                                 self.settings.exposure - self.exposure], np.int32))
 
     def _info(self, obs):
         si = self.sites[:self.design.dopant_count]
+        # Off-target spill can leave the editable graph. Keep the actual
+        # landing, but no legal matching distance exists from that product.
+        defined = not self.protected[si].any()
+        # A vector batch can mix protected and unprotected designs. Gymnasium
+        # chooses the array dtype from the first result, so allow NaN in either case.
+        distance = float(matching_distance(self.costs, si)) if defined else None
         info = dict(backend="irradiation", calibrated=False, physical_fabrication_s=None,
                     model_applicability_mask=obs["action_mask"].copy(),
                     structural_action_mask=self._legal.astype(np.int8),
@@ -159,7 +188,8 @@ class IrradiationEnv(gym.Env):
                     temperature_K=300. if self.recoil is None else self.recoil.temperature_K,
                     bank_size=None if self.recoil is None else self.recoil.bank_size,
                     potential=None if self.recoil is None else self.recoil.potential,
-                    distance=matching_distance(self.costs, si), occupied=int(self.target[si].sum()),
+                    initial_distance=self.initial_distance, distance=distance, distance_defined=defined,
+                    occupied=int(self.target[si].sum()),
                     steps=self.steps, exposure=self.exposure)
         if self.model == "quantum_events_v1":
             info.update(library_sha256=self.recoil.digest, applicability="conditional collision library")
@@ -172,7 +202,6 @@ class IrradiationEnv(gym.Env):
                                      else "explicit uncalibrated recoil dynamics")
         return info
 
-    @lru_cache(maxsize=512)
     def _channels(self, origin, dest, probe, keV):
         # Keep all three channels, including beam tails on protected carbons.
         lat = self.lattice

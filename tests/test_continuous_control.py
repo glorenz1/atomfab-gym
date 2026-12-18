@@ -128,6 +128,8 @@ def test_no_success_for_a_transient_crossing(monkeypatch):
 
 def test_trajectory_export_and_control_cones(tmp_path):
     env = ContinuousControlEnv(record=True)
+    with pytest.raises(ValueError, match="recording"):
+        save_control_episode(env, tmp_path / "pair")
     env.reset(seed=13, options={"task": "steering_3d", "offset": [0.13, -0.14, 0.32]})
     env.step([1, 1, 0, 1, 0, -1])
     save_control_episode(env, tmp_path / "pair")

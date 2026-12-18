@@ -2,11 +2,11 @@
 from collections import defaultdict
 from functools import lru_cache
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import shortest_path
 from .dose_planner import exposure_cost
 from atomfab_gym.environments.actions import decode_action, silicon_sites
+from atomfab_gym.environments.lattice import assignment_cost
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES
 
 
@@ -57,12 +57,7 @@ def public_action(task, obs, mask, rng, controller):
     hops = _public_distances(neighbors.astype(np.int32, copy=False).tobytes(),
                              obs["protected"].astype(bool).tobytes(), tuple(targets), entry_bytes)
 
-    def distance(occupied):
-        costs = hops[occupied]
-        rows, cols = linear_sum_assignment(costs)
-        return costs[rows, cols].sum()
-
-    distance_now = distance(sites)
+    distance_now = assignment_cost(hops, sites)
     gain = {}
     commands = {}
     for action in legal:
@@ -72,7 +67,7 @@ def public_action(task, obs, mask, rng, controller):
         if (si, dest) not in gain:
             moved = sites.copy()
             moved[si] = dest
-            gain[si, dest] = distance_now - distance(moved)
+            gain[si, dest] = distance_now - assignment_cost(hops, moved)
 
     neighbors_by_slot = defaultdict(list)
     for (si, dest), value in gain.items():

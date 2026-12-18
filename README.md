@@ -4,13 +4,13 @@ AtomFab Gym is an open-source Gymnasium environment for reinforcement learning a
 
 ![Synthetic graphene simulation showing four beam actions moving silicon onto the six sites of a hexagon](docs/fabrication.gif)
 
-*In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
+*In this [seeded synthetic episode](docs/history/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
 
-On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The same [Gymnasium interface](docs/transition_rates.md) supports fast synthetic benchmarks, a fitted isolated-Si model and [quantum event libraries](docs/quantum_events.md) that replay specific irradiation studies without evaluating forces at each step.
+On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The same [Gymnasium interface](docs/transition_rates.md) supports fast synthetic benchmarks, a fitted isolated-Si model and [quantum event libraries](docs/history/quantum_events.md) that replay specific irradiation studies without evaluating forces at each step.
 
 ## Installation
 
-AtomFab Gym **0.7.0** requires Python 3.11 or newer. From a checkout, run
+AtomFab Gym **0.7.1** requires Python 3.11 or newer. From a checkout, run
 
 ```sh
 python3.11 -m venv .venv
@@ -18,7 +18,7 @@ python3.11 -m venv .venv
 python -m pip install .
 ```
 
-The CPU environment uses Gymnasium, NumPy, SciPy and ASE. The notebook extra includes pandas, JupyterLab and the interactive editor. Choose the extras needed for your experiment.
+The base installation needs only Gymnasium, NumPy and SciPy. Atomistic simulation and trajectory viewing install ASE through the physics or viewer extras. The notebook extra includes pandas, JupyterLab and the interactive editor. Choose the extras needed for your experiment.
 
 ```sh
 python -m pip install ".[notebook]"          # Synthetic training and visualization
@@ -124,6 +124,8 @@ print(report["summaries"]["policy"])
 
 The evaluator pairs starts, budgets, transition laws and stochastic streams. It measures target accuracy, exact completion, matching distance, damage, exposure, action count, efficiency, computational time and reliability independently of training reward. Use `comparators={"another policy": other_policy}` to compare your own agents. [Metric definitions and replay](docs/evaluation.md)
 
+**Evaluation change in 0.7.1.** Every attempt counts toward cost and runtime. Failed attempts receive zero credit in all-attempt efficiency. Savings compare only paired successes. Reports give damage bounds when a trial ends without a known outcome. See [which attempts count](docs/evaluation.md#which-attempts-count) before comparing earlier reports.
+
 ## Example notebooks
 
 Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook extra. Examples train from scratch, display the structure, evaluate paired trials and show an interactive replay. They store generated artifacts in temporary directories outside the checkout.
@@ -165,15 +167,15 @@ with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation",
     print(info["outcome_status"], info["event"], info["delivered_s"])
 ```
 
-The original `Irradiation-v0` ID still works. This example uses fitted thresholds for the three carbons around **one** substitutional Si. The fit has no validated joint confidence interval. See [rate limits, sensitivity and new measurements](docs/transition_rates.md) and the [recoil validation](docs/irradiation.md). Quantitative rates for interacting Si remain unestablished.
+The original `Irradiation-v0` ID still works. This example uses fitted thresholds for the three carbons around **one** substitutional Si. The fit has no validated joint confidence interval. See [rate limits, sensitivity and new measurements](docs/transition_rates.md) and the [recoil validation](docs/history/irradiation.md). Quantitative rates for interacting Si remain unestablished.
 
-**An unresolved irradiation is a censored observation.** Keep its delivered dose and report it separately from misses. The [quantum libraries](docs/quantum_events.md) replay calculations for specific preparations. The [measurement interface](docs/transition_rates.md) accepts counts from a matching experiment. No general experimentally calibrated transition table ships with the package. Synthetic exposure has no validated conversion to fabrication time.
+**An unresolved irradiation is a censored observation.** Keep its delivered dose and report it separately from misses. The [quantum libraries](docs/history/quantum_events.md) replay calculations for specific preparations. The [measurement interface](docs/transition_rates.md) accepts counts from a matching experiment. No general experimentally calibrated transition table ships with the package. Synthetic exposure has no validated conversion to fabrication time.
 
 The [beam physics notebook](notebooks/beam_physics.ipynb) explores electron-impact MD under fixed normal incidence. The [atomistic guide](notebooks/graphene_environment_guide.ipynb) traces rate sampling and product verification. Other backends include distance priors, literature rates, guided MD, hybrid atomistic models and experimental model interfaces. Each has its own applicability checks. Isolated-dopant evidence does not establish transfer to interacting silicon structures. [Scientific models and limitations](docs/scientific-backends.md)
 
 ## Documentation and license
 
 - [Public API and training](docs/custom-agents.md) · [Independent evaluation](docs/evaluation.md)
-- [Migration from fabrication_gym](docs/package-migration.md) · [Regression results](docs/validation.md) · [Large structures](docs/large-structure-validation.md)
+- [Migration from fabrication_gym](docs/package-migration.md) · [Regression results](docs/validation.md) · [Large structures](docs/history/large-structure-validation.md)
 
 Original code is distributed under the [MIT License](LICENSE). The two LAMMPS parameter tables and adapted Putting Dune rate formulas retain their upstream terms. See the [third-party notices](licenses/NOTICES.txt).

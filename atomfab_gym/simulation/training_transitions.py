@@ -2,9 +2,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 import numpy as np
-from ase.data import covalent_radii
 
-from atomfab_gym.physics.geometry import Configuration, masses
+from atomfab_gym.physics.geometry import Configuration, bond_cutoff, masses
 from atomfab_gym.environments.lattice import match
 
 LABELS = {"fast": "idealized Si–C exchange on fixed sites",
@@ -64,16 +63,13 @@ def identify(lattice, positions, species=None):
     height = positions[:, 2] - np.median(positions[:, 2])
     if len(np.unique(sites)) != len(sites) or np.max(np.abs(height)) > 2.5:
         raise ValueError("Ambiguous or escaped atom outside its substitutional basin")
-    radii = covalent_radii[species] if species is not None else None
     owners = np.argsort(sites)
     for start in blocks:
         rows = lattice.ids[start:start+64]
         delta = lattice.delta(positions[rows, None] - positions[None, :])
         lengths = np.einsum("ijk,ijk->ij", delta, delta)
         lengths[np.arange(len(rows)), rows] = np.inf
-        cutoff = lattice.bond*(1+np.sqrt(3))/2
-        if radii is not None:
-            cutoff = np.maximum(cutoff, 1.10*(radii[rows, None] + radii[None, :]))
+        cutoff = bond_cutoff(lattice.bond, species, rows)
         expected = np.zeros(lengths.shape, dtype=bool)
         for row, site in enumerate(sites[rows]):
             expected[row, owners[lattice.neighbors[site]]] = True

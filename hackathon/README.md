@@ -25,7 +25,7 @@ A CPU is sufficient. JAX compiles kernels on the first reset and exchange. Allow
 
 ## What the agent simulates
 
-The challenge samples an intended exchange, unintended exchange, miss or damage from the [synthetic probabilities](../docs/scientific-backends.md#versioned-benchmark-layouts). For a proposed swap, the simulator swaps the coordinates, zeros velocities and runs four 0.25 fs JAX MD steps with Tersoff forces. It checks the resulting site assignments and bond topology before accepting the move. Misses and synthetic damage skip this step. The optional electron-impact experiment in section 10 models momentum transfer separately.
+The challenge samples an intended exchange, unintended exchange, miss or damage from the [synthetic probabilities](../docs/scientific-backends.md#versioned-benchmark-layouts). For a proposed swap, the simulator swaps the coordinates, zeros velocities and runs four 0.25 fs JAX MD steps with Tersoff forces. It checks the resulting site assignments and bond topology before accepting the move. Misses and synthetic damage skip this step. The separate [beam physics notebook](../notebooks/beam_physics.ipynb) models momentum transfer.
 
 You can use `obs["positions"]` in Å, `obs["velocities"]` in Å/fs and `obs["forces"]` in eV/Å in your policy or reward. Each row is a persistent atom ID. For example, `obs["forces"][obs["atom_at_site"][site]]` gives the force on the occupant of a lattice site. The starter Q learner uses site occupancy. Its training log counts swaps that pass the MD checks.
 
@@ -39,7 +39,7 @@ Run the defaults once, then change one of the three **EDIT** cells. Use **Run Se
 
 Section 2 controls training steps, trial count and seeds. Expand its folded cell for Q-learning parameters, `TRAIN_SEEDS`, the graph planner and `EVAL_MANUAL`. Manual evaluation requires a fixed initial layout. Evaluation otherwise samples starts independently of your training layout.
 
-In sections 7–8, inspect a failure and compare the same episode under a different controller. Download **fabrication.zip** in section 9 before closing the kernel. Static previews may omit widgets and downloads.
+In sections 7–8, check [which attempts count](../docs/evaluation.md#which-attempts-count). Unresolved outcomes can make the overall damage rate unavailable. Inspect a failure and compare the same episode under a different controller. Download **fabrication.zip** in section 9 before closing the kernel. Static previews may omit widgets and downloads.
 
 ## Example run
 
@@ -60,7 +60,7 @@ Exposure used          0               2              3
 | Greedy | 14/16 | 93.8% | 2/16 | 5.75 | 5.75 |
 | Dose-aware | 12/16 | 89.6% | 4/16 | 5.88 | 2.88 |
 
-Greedy completed the most builds in this small sample. The shaped learner finished more often and had fewer damaged trials than the sparse learner. These figures describe one hybrid task and seed pair. Compare policies on the same backend, target, difficulty, rates and budgets.
+AtomFab Gym 0.7.1 reproduced this table. All 16 trials per controller were valid. Greedy completed the most builds in this small sample. The shaped learner and random controller never completed the same trial, so their paired exposure and action savings are undefined. Compare policies on the same backend, target, difficulty, rates and budgets.
 
 ## Expected submission
 
@@ -77,4 +77,4 @@ python -m pip install -e ".[notebook,physics,ppo]"  # Masked PPO
 python -m pip install tblite==0.8.0               # GFN1-xTB reference only
 ```
 
-Expand section 10 and enable `RUN_IMPACT` for the isolated-silicon investigations. Add `RUN_SWEEPS` for parameter scans or `RUN_REFERENCE` for prescribed impulses and zero-impulse controls. These investigations are optional. Synthetic exposure has no physical time conversion, and graph reachability alone cannot establish experimental stability. See [simulation models and limitations](../docs/scientific-backends.md).
+In [Beam physics](../notebooks/beam_physics.ipynb), expand **Optional matched experiments** in section 1 and enable `RUN_IMPACT` for the isolated-silicon investigations. Add `RUN_SWEEPS` for parameter scans or `RUN_REFERENCE` for prescribed impulses and zero-impulse controls. These investigations are optional. Synthetic exposure has no physical time conversion, and graph reachability alone cannot establish experimental stability. See [simulation models and limitations](../docs/scientific-backends.md).

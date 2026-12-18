@@ -1,10 +1,19 @@
 """Collision sampling and endpoint checks for user-provided atomistic responses."""
+from functools import lru_cache, partial
+from weakref import proxy
+
 import numpy as np
 from atomfab_gym.physics.units import FS, KB
 from atomfab_gym.evaluation.structural_analysis import analyze, changes, defect_atoms, sheet_translation
 
 AXIS = np.array([0.0, 0.0, 1.0])
 INVALID = "invalid or unstable structure"
+
+
+def local_cache(method, size):
+    """Bound a collision cache to its owner without keeping the owner alive."""
+    # A cached bound method would form a cycle until the next full collection.
+    return lru_cache(maxsize=size)(partial(method.__func__, proxy(method.__self__)))
 
 
 def temperature(velocities, masses):

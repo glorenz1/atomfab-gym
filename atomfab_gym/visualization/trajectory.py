@@ -5,6 +5,8 @@ import numpy as np
 from ase.data import chemical_symbols, atomic_names
 from ase.data.colors import jmol_colors
 
+from .rendering import _playback
+
 
 def write_extxyz(path, env):
     """Write stable zero-based IDs, positions (Å), velocities (Å/fs), cell and MD time."""
@@ -114,22 +116,3 @@ def impact_figure(series, times_fs, species, carbon, box, energy_eV):
         frame_data.append(data)
     return _playback(frame_data,[f"{t:g} fs" for t in times_fs],series[:,local].reshape(-1,3),
                      f"{energy_eV:g} eV carbon recoil next to silicon in graphene","Recoil time  ")
-
-
-def _playback(data, labels, points, title, prefix):
-    import plotly.graph_objects as go
-    figure = go.Figure(data=data[0], frames=[go.Frame(name=str(k),data=traces) for k,traces in enumerate(data)])
-    lo, hi = points.min(axis=0)-1, points.max(axis=0)+1
-    scene = {f"{name}axis": dict(title=f"{name} (Å)", range=[lo[k], hi[k]])
-             for k, name in enumerate("xyz")}
-    controls = dict(mode="immediate", transition=dict(duration=0))
-    figure.update_layout(title=title, template="plotly_white", height=610,
-        scene=dict(**scene, aspectmode="data", camera=dict(eye=dict(x=1.4, y=-1.6, z=0.75))),
-        margin=dict(l=10, r=10, t=45, b=15), legend=dict(orientation="h", y=1.03),
-        sliders=[dict(currentvalue=dict(prefix=prefix), pad=dict(t=12), steps=[
-            dict(label=label, method="animate", args=[[str(k)], dict(**controls, frame=dict(duration=0, redraw=True))])
-            for k, label in enumerate(labels)])],
-        updatemenus=[dict(type="buttons", direction="left", x=0, y=0.04, buttons=[
-            dict(label="Play", method="animate", args=[None, dict(**controls, fromcurrent=True, frame=dict(duration=110, redraw=True))]),
-            dict(label="Pause", method="animate", args=[[None], dict(**controls, frame=dict(duration=0, redraw=False))])])])
-    return figure

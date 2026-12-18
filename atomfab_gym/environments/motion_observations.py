@@ -1,16 +1,16 @@
 """Geometry diagnostics and normalized features for a fixed three-dopant policy."""
 
 import numpy as np
-from ase.data import covalent_radii
 from scipy.optimize import linear_sum_assignment
+
+from atomfab_gym.physics.geometry import bond_cutoff
 
 EXTRA_SIZE = 3 * 11 + 4
 
 
 def bonds(lattice, x, species):
     d = lattice.delta(x[:, None] - x[None, :])
-    radii = covalent_radii[species]
-    threshold = np.maximum(lattice.bond * (1 + np.sqrt(3)) / 2, 1.10 * (radii[:, None] + radii[None, :]))
+    threshold = bond_cutoff(lattice.bond, species)
     return (np.sum(d * d, axis=2) < threshold**2) & ~np.eye(len(x), dtype=bool)
 
 

@@ -15,7 +15,7 @@ The isolated fit uses published data. The interacting-Si rate models explore hyp
 
 For structural observations in `AtomicFabrication-v0`, read `info["outcome_status"]` or the matching action receipt. Use `classified` endpoints for resolved structural outcomes. Keep `invalid`, `unsupported`, `unstable` and `unresolved` counts separate. A failed realization can leave the last accepted structure on screen. A modeled knock-on still consumes the damage budget even when its vacancy product is unresolved. Inspect the receipt for the sampled event, verified product and delivered exposure separately. Image policies receive restricted diagnostics.
 
-See the [irradiation validation](irradiation.md) and the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
+See the [irradiation validation](history/irradiation.md) and the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
 
 ## Atomistic notebooks
 

@@ -20,6 +20,8 @@ def one(si, destination, **kwargs):
 def test_md_exchange_verified_and_continuous(start, direction, tmp_path):
     target = int(Lattice().neighbors[start, direction])
     env, t = one(start, target, motion_config=MotionConfig(stride=1))
+    with pytest.raises(ValueError, match="recording"):
+        save_motion_episode(env, tmp_path / "trajectory")
     obs, _ = env.reset(seed=6, options={"target": t})
     tr = env.transitions
     si = 0

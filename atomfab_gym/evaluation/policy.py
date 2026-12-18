@@ -184,32 +184,58 @@ def state_coverage(episodes, training_states):
                 unseen_fraction=_ratio(unseen, decisions))
 
 
+def _stats(values):
+    return dict(mean=float(np.mean(values)) if values else None,
+                std=float(np.std(values)) if values else None)
+
+
 def summarize(episodes):
+    """Count every attempt. Endpoint quality needs a valid endpoint, savings need a build."""
     rows = [ep["metrics"] for ep in episodes]
     valid = [r for r in rows if r["valid"]]
+    completed = [r for r in valid if r["exact_completion"]]
     n = len(rows)
-    summary = dict(episodes=n, valid_episodes=len(valid), invalid_episodes=n-len(valid),
-                   distinct_starts=len({tuple(ep["initial"]) for ep in episodes}),
-                   damage_rate=_ratio(sum(r["damage_events"] > 0 for r in valid), len(valid)),
-                   completion_rate=sum(r["exact_completion"] for r in rows)/n,
-                   damage_free_completion_rate=sum(r["damage_free_completion"] for r in rows)/n)
-    for key in ("accuracy_pct", "initial_distance", "final_distance", "progress", "exposure", "actions",
-                "damage_events", "distance_per_action", "distance_per_exposure", "inference_s", "simulator_s", "episode_s"):
-        values = [r[key] for r in valid if r[key] is not None]
-        summary[key] = dict(mean=float(np.mean(values)) if values else None,
-                            std=float(np.std(values)) if values else None)
+    damaged = sum(r["damage_events"] > 0 for r in rows)
+    unknown = sum(not r["valid"] and not r["damage_events"] for r in rows)
+    # An aborted trial proves neither a clean endpoint nor physical damage.
+    summary = dict(
+        episodes=n, valid_episodes=len(valid), invalid_episodes=n-len(valid),
+        completed_episodes=len(completed),
+        distinct_starts=len({tuple(ep["initial"]) for ep in episodes}),
+        completion_rate=len(completed)/n,
+        damage_free_completion_rate=sum(r["damage_free_completion"] for r in completed)/n,
+        damage_rate=None if unknown else damaged/n,
+        damage_rate_bounds=[damaged/n, (damaged+unknown)/n],
+        damage_or_invalid_rate=(damaged+unknown)/n,
+        valid_damage_rate=_ratio(sum(r["damage_events"] > 0 for r in valid), len(valid)),
+        unstable_episodes=sum(r["termination"] == "unstable" for r in rows),
+        policy_errors=sum(r["termination"] == "policy_error" for r in rows),
+    )
+    for key in ("initial_distance", "exposure", "actions", "inference_s", "simulator_s", "episode_s"):
+        summary[key] = _stats([r[key] for r in rows])
+    for key in ("accuracy_pct", "final_distance", "progress", "damage_events"):
+        summary[key] = _stats([r[key] for r in valid])
+    for key in ("distance_per_action", "distance_per_exposure"):
+        values = [r[key] for r in completed if r[key] is not None]
+        summary[key] = _stats(values)
+        # A failed attempt earns no completed hops, even if it stops before acting.
+        summary[key + "_all"] = _stats(values + [0.] * (n - len(values)))
     return summary
 
 
 def _compare(agent, reference):
-    pairs = [(a["metrics"], b["metrics"]) for a, b in zip(agent, reference, strict=True)
-             if a["metrics"]["valid"] and b["metrics"]["valid"]]
-    result = dict(paired_valid_episodes=len(pairs))
+    pairs = [(a["metrics"], b["metrics"]) for a, b in zip(agent, reference, strict=True)]
+    valid = [(a, b) for a, b in pairs if a["valid"] and b["valid"]]
+    built = [(a, b) for a, b in valid if a["exact_completion"] and b["exact_completion"]]
+    result = dict(paired_episodes=len(pairs), paired_valid_episodes=len(valid), paired_completed_episodes=len(built))
     for key in ("accuracy_pct", "exposure", "actions", "damage_events"):
-        if not pairs:
+        # Early stops must never count as resource savings. A missing damage
+        # endpoint also precludes a relative damage claim for this panel.
+        sample = built if key in ("actions", "exposure") else valid
+        if not sample or (key == "damage_events" and len(valid) != len(pairs)):
             result[key] = dict(difference=None, improvement_pct=None)
             continue
-        first, second = np.mean([(a[key], b[key]) for a, b in pairs], axis=0)
+        first, second = np.mean([(a[key], b[key]) for a, b in sample], axis=0)
         gain = float(first-second if key == "accuracy_pct" else second-first)
         result[key] = dict(difference=gain, improvement_pct=_ratio(100*gain, float(second)))
     return result
@@ -286,3 +312,21 @@ def export_report(report, directory):
     html = directory / "report.html"
     html.write_text(report_html(report), encoding="utf-8")
     return result, html
+
+
+def verify_replay(directory, policy, comparators=None):
+    """Re-run loaded policies against an exported plan and verify all actions and outcomes."""
+    directory = Path(directory)
+    saved = json.loads((directory / "report.json").read_text())
+    plan = EvaluationPlan.load(directory / "evaluation-plan.json")
+    if plan.digest != saved["declaration_sha256"]:
+        raise ValueError("Report and evaluation plan do not match")
+    if saved["training"].get("backend", plan.backend) != plan.backend:
+        raise ValueError("Recorded training and evaluation backends differ")
+    replay = evaluate(plan, policy, comparators=comparators, seed=saved["evaluation_seed"])
+    for name, episodes in replay["runs"].items():
+        for actual, expected in zip(episodes, saved["runs"][name], strict=True):
+            if (not actual["metrics"]["valid"] or not expected["metrics"]["valid"]
+                    or actual["episode_seed"] != expected["episode_seed"] or actual["frames"] != expected["frames"]):
+                raise ValueError(f"Invalid trial or replay mismatch for {name}, seed {expected['episode_seed']}")
+    return len(replay["runs"]) * plan.episodes

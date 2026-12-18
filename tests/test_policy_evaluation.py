@@ -244,3 +244,52 @@ def test_decision_coverage_and_replay_budgets(tmp_path):
     assert state_coverage(episodes, seen) == dict(training_states=len(agent.q), decisions=total,
                                                  unseen_decisions=missing, unseen_fraction=missing/total)
     assert state_coverage([dict(frames=episodes[0]["frames"][:1])], seen)["unseen_fraction"] is None
+
+
+def test_instability_and_aborts_never_earn_savings(monkeypatch):
+    from atomfab_gym.simulation.training_transitions import Transitions
+    from atomfab_gym.evaluation.policy import summarize
+
+    plan = EvaluationPlan(POINT, RunSettings(displacement=1), episodes=8)
+    controller = baseline("greedy")
+    reference = evaluate(plan, controller, seed=12)["runs"]["policy"]
+    success = next(row for row in reference if row["metrics"]["exact_completion"])
+
+    def fail(*args):
+        raise FloatingPointError("unstable endpoint")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Transitions, "apply", fail)
+        unstable = evaluate(plan, controller, seed=12)["runs"]["policy"][0]
+    errors = evaluate(plan, fail, seed=12, baselines=("greedy",))
+    error = errors["runs"]["policy"][0]
+    s = summarize([success, unstable, error])
+    assert s["unstable_episodes"] == s["policy_errors"] == s["completed_episodes"] == 1
+    assert s["completion_rate"] == 1/3
+    assert s["damage_rate"] is None and s["damage_rate_bounds"] == [0, 2/3]
+    assert s["damage_or_invalid_rate"] == 2/3 and s["valid_damage_rate"] == 0
+    for cost, rate in (("actions", "distance_per_action"), ("exposure", "distance_per_exposure")):
+        assert unstable["metrics"][cost] > 0 and error["metrics"][cost] == 0
+        assert s[cost]["mean"] == (success["metrics"][cost] + unstable["metrics"][cost])/3
+        assert s[rate]["mean"] == success["metrics"][rate]
+        assert s[rate + "_all"]["mean"] == success["metrics"][rate]/3
+    comparison = errors["comparisons"]["greedy"]
+    assert comparison["paired_completed_episodes"] == 0
+    for key in ("actions", "exposure", "damage_events"):
+        assert comparison[key] == dict(difference=None, improvement_pct=None)
+
+
+def test_unsuccessful_valid_builds_cannot_create_resource_savings():
+    from atomfab_gym.evaluation.policy import _compare, summarize
+
+    plan = EvaluationPlan(POINT, RunSettings(displacement=1, actions=1), episodes=24)
+    rows = evaluate(plan, baseline("greedy"), seed=12)["runs"]["policy"]
+    built = next(r for r in rows if r["metrics"]["exact_completion"])
+    failed = next(r for r in rows if not r["metrics"]["exact_completion"])
+    assert failed["metrics"]["valid"]
+    panel = _compare([failed, built], [built, built])
+    assert panel["paired_valid_episodes"] == 2 and panel["paired_completed_episodes"] == 1
+    for cost in ("actions", "exposure"):
+        assert panel[cost]["improvement_pct"] == 0.
+        assert _compare([failed], [built])[cost]["improvement_pct"] is None
+    assert summarize([failed])["distance_per_action_all"]["mean"] == 0.

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 import numpy as np
-from ase.data import covalent_radii
+from atomfab_gym.physics.geometry import bond_cutoff
 
 
 @dataclass
@@ -58,8 +58,7 @@ def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacan
     dz = separation(2,x)
     sq = separation(0,x)**2 + separation(1,x)**2 + dz**2
     np.fill_diagonal(sq, np.inf)
-    radii = covalent_radii[species]
-    cutoff = np.maximum(lattice.bond * (1 + np.sqrt(3)) / 2, 1.10 * (radii[:, None] + radii[None, :]))
+    cutoff = bond_cutoff(lattice.bond, species)
     graph = sq < cutoff**2
     coord = graph.sum(axis=1)
     height = np.sum(dz * graph, axis=1) / np.maximum(1, coord)

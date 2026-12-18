@@ -77,8 +77,23 @@ def test_no_transfer_of_hits_away_from_protected_carbons():
         if info["event"] == "unintended exchange":
             assert done and info["protected_violation"] and not info["damage"] and reward == 0
             assert silicon_sites(end)[0] in protected.protected
+            assert info["distance"] is None and not info["distance_defined"]
             return
     pytest.fail("Expected off-target spill at the published effective probe width")
+
+
+def test_mixed_batch_keeps_protected_landing_undefined():
+    protected = replace(ONE, protected=(19, 33))
+    vector = gym.vector.SyncVectorEnv([lambda: IrradiationEnv(ONE, manual=True),
+                                       lambda: IrradiationEnv(protected, manual=True)])
+    try:
+        vector.reset(seed=[24, 25])
+        *_, info = vector.step([5, 5])
+        assert info["distance_defined"].tolist() == [True, False]
+        assert info["distance"][0] == 1 and np.isnan(info["distance"][1])
+        assert info["protected_violation"].tolist() == [False, True]
+    finally:
+        vector.close()
 
 
 def test_limits_and_domain():
@@ -195,3 +210,67 @@ def test_thermal_registration_uses_prepared_basin_without_moving_sites_after_imp
     control = cell.prescribed(2, 29, np.zeros(3))
     assert control["md_fs"] >= model.response_fs
     assert not control["exchanges"] and not control["damage"]
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_protected_detour_across_backends(manual):
+    design = StructureDesign("Detour", 4, 3, (0,), protected=(1,), initial=(2,))
+    settings = RunSettings(displacement=4)
+    for backend in ("fast", "hybrid", "irradiation"):
+        with gym.make("atomfab_gym/Fabrication-v0", design=design, settings=settings,
+                      manual=manual, backend=backend) as env:
+            obs, info = env.reset(seed=13)
+            # Historical policies may flatten observations in insertion order.
+            keys = ("si_at_site", "target_si", "protected", "atom_at_site", "neighbors")
+            keys += (("positions_A", "action_mask", "budget") if backend == "irradiation"
+                     else ("budget", "site_rates", "action_mask"))
+            if backend == "hybrid":
+                keys += ("positions", "velocities", "forces")
+            assert tuple(obs) == keys
+            assert info["distance"] == info["initial_distance"] == 4
+            if manual:
+                assert silicon_sites(obs) == (2,)  # 2 → 1 → 0 would take just two hops.
+
+
+def test_resume_pre_cleanup_irradiation_state():
+    design = StructureDesign("Detour", 4, 3, (0,), protected=(1,), initial=(2,))
+    with IrradiationEnv(design, manual=True) as env:
+        env.reset(seed=18)
+        # Simulate the old pickle with full-graph costs and no reset-distance field.
+        env.costs = env.lattice.target_distances(env.lattice.ids, design.target)
+        del env.initial_distance
+        with pickle.loads(pickle.dumps(env)) as restored:
+            assert restored.step(0)[-1]["initial_distance"] == 4
+            assert restored.costs[2, 0] == 4
+
+
+def test_caches_do_not_keep_environments_and_libraries_alive():
+    import gc
+    import weakref
+    from atomfab_gym.simulation.quantum_events import EventLibrary
+
+    refs = []
+    design = StructureDesign("One", 4, 3, initial=(31,), target=(32,))
+    for seed in range(3):
+        library = EventLibrary.load(files("atomfab_gym.data").joinpath("recoil_80keV_xtb_single.json"))
+        with IrradiationEnv(design, manual=True, beam_keV=80, recoil=library) as env:
+            for _ in range(2):
+                obs, _ = env.reset(seed=seed, options={"positions_A": library.positions})
+                action = int(np.flatnonzero(obs["action_mask"])[0])
+                env.probabilities(action)
+                env.step(action)
+            refs.extend((weakref.ref(env), weakref.ref(library)))
+        del env, library
+    gc.collect()
+    assert all(ref() is None for ref in refs)
+
+
+def test_c_si_cutoffs_match_ase():
+    from ase.data import covalent_radii
+    from atomfab_gym.physics.geometry import bond_cutoff
+
+    z = np.array([6, 14, 6])
+    radii = covalent_radii[z]
+    expected = np.maximum(1.42 * (1 + np.sqrt(3)) / 2, 1.10 * (radii[:, None] + radii))
+    np.testing.assert_array_equal(bond_cutoff(1.42, z), expected)
+    np.testing.assert_array_equal(bond_cutoff(1.42, z, slice(1, 3)), expected[1:])

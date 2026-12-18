@@ -25,7 +25,7 @@ with FabricationEnv(design, settings, render_mode="ansi") as env:
 
 The context manager calls `close()`. Rendering returns text in `ansi` mode, an H × W × 3 uint8 image in `rgb_array` mode and `None` by default. In the image, blue denotes silicon, green rings mark targets, purple denotes protected carbon and amber denotes sensitive carbon. Opposite edges connect periodically.
 
-## Hybrid JAX MD for the hackathon
+## Hybrid JAX MD
 
 Install `.[notebook,physics]` and use the [hackathon starter](../hackathon/starter.ipynb). Its `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
 

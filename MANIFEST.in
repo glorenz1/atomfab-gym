@@ -1,2 +1,4 @@
-include docs/fabrication.gif
+include docs/*.md docs/*.gif docs/history/*.md docs/history/*.png
+include examples/*.ipynb examples/*.py notebooks/*.ipynb
 include hackathon/README.md hackathon/starter.ipynb
+global-exclude *.executed.ipynb

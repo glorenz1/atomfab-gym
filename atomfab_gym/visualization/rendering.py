@@ -16,19 +16,33 @@ def _playback_options(duration_ms):
 
 def _time_slider(times, prefix, **position):
     steps = [
-        dict(label=f"{t:g}", method="animate", args=[[str(i)], _playback_options(0)])
+        dict(label=t if isinstance(t, str) else f"{t:g}", method="animate", args=[[str(i)], _playback_options(0)])
         for i, t in enumerate(times)
     ]
     return [dict(currentvalue=dict(prefix=prefix), steps=steps, **position)]
 
 
-def _playback_buttons(speeds, **position):
+def _playback_buttons(speeds, *, direction="right", **position):
     buttons = [
         dict(label=label, method="animate", args=[None, _playback_options(ms)])
         for label, ms in speeds
     ]
     buttons.append(dict(label="Pause", method="animate", args=[[None], _playback_options(0)]))
-    return dict(type="buttons", direction="right", buttons=buttons, **position)
+    return dict(type="buttons", direction=direction, buttons=buttons, **position)
+
+
+def _playback(data, labels, points, title, prefix):
+    import plotly.graph_objects as go
+    figure = go.Figure(data=data[0], frames=[go.Frame(name=str(k),data=traces) for k,traces in enumerate(data)])
+    lo, hi = points.min(axis=0)-1, points.max(axis=0)+1
+    scene = {f"{name}axis": dict(title=f"{name} (Å)", range=[lo[k], hi[k]])
+             for k, name in enumerate("xyz")}
+    figure.update_layout(title=title, template="plotly_white", height=610,
+        scene=dict(**scene, aspectmode="data", camera=dict(eye=dict(x=1.4, y=-1.6, z=0.75))),
+        margin=dict(l=10, r=10, t=45, b=15), legend=dict(orientation="h", y=1.03),
+        sliders=_time_slider(labels, prefix, pad=dict(t=12)),
+        updatemenus=[_playback_buttons((("Play", 110),), direction="left", x=0, y=0.04)])
+    return figure
 
 
 def render_frame(env):
@@ -57,7 +71,6 @@ def render_frame(env):
 def structure_episode_figure(env):
     """Animate discrete action endpoints with the same frame index on all diagnostics."""
     import plotly.graph_objects as go
-    from .trajectory import _playback
     from atomfab_gym.simulation.training_transitions import LABELS
 
     if not env.frames:

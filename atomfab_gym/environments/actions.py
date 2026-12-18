@@ -18,6 +18,13 @@ def fabrication_spaces(n, slots, settings, **extra):
     ))
 
 
+def site_observation(lattice, current, target, protected, atoms, **fields):
+    """Keep the common site fields first, followed by each backend's original key order."""
+    return dict(si_at_site=current.astype(np.int8), target_si=target[None].astype(np.int8),
+                protected=protected.astype(np.int8), atom_at_site=atoms.astype(np.int32),
+                neighbors=lattice.neighbors.astype(np.int32), **fields)
+
+
 def encode_action(silicon_slot, neighbor_slot, exposure):
     """Pack zero-based Si and neighbor slots and 1–3 backend-specific exposure units."""
     if any(isinstance(x, (bool, np.bool_)) or not isinstance(x, (int, np.integer))

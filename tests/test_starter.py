@@ -29,9 +29,7 @@ def run_starter(directory, *, edit_policy=False):
     legal = list(legal_actions(observation))
     action = int(legal[(legal.index(action) + 1) % len(legal)])""")
 
-    switches = {}
-    exec(cells["physics-switches"].source, switches)
-    assert not any(switches[k] for k in ("RUN_IMPACT", "RUN_SWEEPS", "RUN_REFERENCE"))
+    assert "physics-switches" not in cells
     client = NotebookClient(notebook, timeout=360, kernel_name="python3", store_widget_state=False)
     client.execute(cwd=str(directory), env={**os.environ, "TMPDIR": str(directory)})
 

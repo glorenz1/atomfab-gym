@@ -5,6 +5,9 @@
 build/
 dist/
 .venv/
+.venv-*/
+.tox/
+.nox/
 
 # Bytecode, test and analysis caches
 __pycache__/
@@ -15,6 +18,12 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+.ipython/
+.jupyter/
+*.log
+*.tmp
+*~
+.DS_Store
 
 # Local experiments and notebook outputs
 .ipynb_checkpoints/
@@ -22,3 +31,10 @@ htmlcov/
 runs/
 dimer_replay.html
 /hackathon/fabrication.zip
+/outputs/
+/artifacts/
+/notebooks/impact_trajectory.npz
+/notebooks/impact_replay.html
+/notebooks/beam_scan.json
+/notebooks/focused-scan.csv
+/notebooks/collision-audit.csv

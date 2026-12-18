@@ -29,7 +29,7 @@ result, viewer = export_report(report, Path.home() / "atomfab-results" / "trimer
 
 The evaluator runs only the supplied policy unless you request optional `baselines` or named `comparators`. It creates a fresh environment with the plan's settings, ignores training rewards and uses the same metrics for each controller. A declared target stays fixed. To evaluate a multi-target policy use one plan per target, with the training slot count in `si_slots`. Repeat fits under multiple training seeds to measure training variability separately from episode variability.
 
-The `runs` and `summaries` dictionaries use `"policy"` for the primary controller and the requested names for comparisons. The report includes the evaluation seed, per-trial seeds, action frames, synthetic rate tables, training metadata, plan fingerprint and package versions. `export_report` writes `report.json` and an offline `report.html` viewer. For reproducibility, save the plan via `plan.save(path)`, the training configuration and the exact policy checkpoint. Record any policy RNG seeds separately. Reload with `EvaluationPlan.load(path)`.
+The `runs` and `summaries` dictionaries use `"policy"` for the primary controller and the requested names for comparisons. The report includes the evaluation seed, per-trial seeds, action frames, synthetic rate tables, training metadata, plan fingerprint and package versions. `export_report` writes `report.json` and an offline `report.html` viewer. For reproducibility, save the plan via `plan.save(path)`, the training configuration and the exact policy checkpoint. Record any policy RNG seeds separately. Reload with `EvaluationPlan.load(path)`. If you saved `evaluation-plan.json` beside the report, `atomfab_gym.evaluation.policy.verify_replay(directory, policy, comparators)` checks the fingerprint, episode seeds and every recorded frame for the supplied policies.
 
 ### State coverage and replay
 
@@ -54,7 +54,7 @@ print(state_coverage(runs, seen))
 
 Every pre-action frame counts once, including repeated visits. The terminal frame contributes no decision. The unseen fraction is undefined with zero decisions. This fraction gives the first-legal fallback frequency for the tabular starter. A learned exposure controller pools configurations by site class, so it can select a learned exposure on a new configuration. A coverage statistic alone says nothing about the quality of that choice.
 
-Summaries include `distinct_starts` over all declared episodes and `damage_rate` over valid episodes (null when none are valid). Account for initial distance, silicon count, geometry, budgets and site rates when comparing results across targets.
+Summaries count `distinct_starts` over all declared episodes. Account for initial distance, silicon count, geometry, budgets and site rates when comparing results across targets.
 
 ## What a policy sees
 
@@ -82,9 +82,17 @@ Callbacks run as trusted Python in the same process. The input contract cannot i
 | Beam exposure | Total synthetic units delivered by charged commands, fraction of the budget consumed, and initial matching distance per unit on completed builds. |
 | Actions | Total commands, intended and unintended exchanges, unsuccessful irradiations and invalid commands. Action efficiency is initial matching distance divided by command count on completed builds. |
 | Computational time | Wall seconds in inference, simulator reset and steps, and the entire episode including bookkeeping. Report generation and training are outside episode time. Physical fabrication time is null in this simulator. |
-| Reliability | Exact and damage-free completion rates over **all declared trials**. Means and population standard deviations for accuracy, actions, exposure, damage and computation use valid trials, including partial builds. Completed-build efficiencies use qualifying trials only. |
+| Reliability | Exact and damage-free completion divide verified successes by all declared trials. Counts identify completed, unstable and invalid trials and controller errors. |
 
-An illegal command or policy exception records the last observed configuration and reason. An incomplete build or zero denominator yields JSON `null` for the relevant efficiency. Baseline comparisons use paired valid trials, including incomplete builds. Positive differences denote greater accuracy, or lower exposure, action count or damage. Read these differences alongside completion and damage rates. Absolute values remain available when the reference mean is zero.
+### Which attempts count?
+
+* **All attempts.** Actions, exposure and runtime include partial costs before an abort. They measure consumption, not savings. `distance_per_action_all` and `distance_per_exposure_all` give each attempt equal weight. Each completed build contributes its initial distance divided by actual cost. Every other attempt contributes zero. The original efficiency fields without `_all` describe completed builds only and are null if none completed.
+* **Damage.** The lower bound in `damage_rate_bounds` is the fraction of all attempts with at least one confirmed damage event. The upper bound, `damage_or_invalid_rate`, also counts invalid trials with unknown damage. These are missing-outcome bounds, distinct from statistical confidence intervals. `damage_rate` is null if damage is unresolved. `valid_damage_rate`, mean damage count, accuracy, progress and final distance condition on valid trials. A valid budget exhaustion counts even if the build failed.
+* **Paired comparisons.** Accuracy uses valid pairs. Exposure and action savings require both controllers to complete the same trial. Inspect `paired_completed_episodes` alongside completion rates. An invalid trial suppresses the damage comparison. Positive differences mean higher accuracy or lower cost or damage. A zero reference mean makes the relative improvement undefined.
+
+**Comparing versions.** Reports through 0.7.0 averaged cost, time and damage over valid attempts and counted unfinished valid pairs when computing savings. In 0.7.1, `valid_damage_rate` corresponds to the previous `damage_rate`. The original `distance_per_action` and `distance_per_exposure` still condition on completion. Look for `damage_rate_bounds` to identify the revised summaries, including in reports without package metadata. The viewer preserves historical values. Re-evaluate old checkpoints under the same version before comparing savings.
+
+Every trial keeps its last observation and stop reason. The reported standard deviations are population standard deviations.
 
 The fast model samples substitutional exchanges and damage from synthetic rates on a fixed lattice. Adjacent sites indicate geometric neighbors. Experimental bonding, stability, kinetic feasibility and physical timing require independent evidence. The optional atomistic backends have their own domain restrictions. [Scientific backends](scientific-backends.md)
 

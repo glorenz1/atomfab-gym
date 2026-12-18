@@ -4,17 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atomfab-gym"
-version = "0.7.0"
+version = "0.7.1"
 description = "Open-ended silicon fabrication in graphene with Gymnasium and optional atomistic backends"
 readme = "README.md"
 requires-python = ">=3.11"
 license-files = ["LICENSE", "licenses/*.txt"]
-dependencies = ["numpy>=1.26", "scipy>=1.12", "ase>=3.26", "gymnasium>=1.0,<2"]
+dependencies = ["numpy>=1.26", "scipy>=1.12", "gymnasium>=1.0,<2"]
 
 [project.optional-dependencies]
-physics = ["jax==0.8.3", "jax-md==0.2.29"]
+physics = ["ase>=3.26", "jax==0.8.3", "jax-md==0.2.29"]
 ppo = ["sb3-contrib>=2.4,<3"]
-viewer = ["plotly>=6","matplotlib"]
+viewer = ["plotly>=6", "matplotlib", "ase>=3.26"]
 reactive = ["atomfab-gym[physics]", "tblite==0.8.0"]
 multislice = ["atomfab-gym[physics]", "abtem"]
 notebook = ["plotly>=6", "matplotlib", "pandas", "ipywidgets>=8", "anywidget", "jupyterlab", "ipykernel"]
@@ -33,19 +33,3 @@ namespaces = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-[tool.setuptools.data-files]
-"share/atomfab-gym/notebooks" = [
-    "notebooks/beam_physics.ipynb",
-    "notebooks/graphene_environment_guide.ipynb",
-    "notebooks/interactive_fabrication.ipynb",
-]
-
-"share/atomfab-gym/docs" = [
-    "docs/*.md", "docs/*.png",
-]
-"share/atomfab-gym/examples" = [
-    "examples/trimer.ipynb", "examples/hexagon.ipynb",
-    "examples/islands.ipynb", "examples/utk.ipynb",
-    "examples/irradiation_validation.py", "examples/quantum_events.py",
-]

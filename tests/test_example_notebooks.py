@@ -52,10 +52,16 @@ def test_hackathon_starter_is_clean_and_physics_is_opt_in():
             assert "execution" not in cell["metadata"]
             compile("".join(cell["source"]), cell["id"], "exec")
 
+    editable = [cell["id"] for cell in cells if "edit-me" in cell["metadata"].get("tags", [])]
+    assert editable == ["designer", "objectives", "learner"]
+    assert not {"science", "physics-switches", "navigate", "reference"} & {cell["id"] for cell in cells}
+    cells = json.loads((ROOT / "notebooks/beam_physics.ipynb").read_text())["cells"]
+    for cell in cells:
+        if cell["cell_type"] == "code":
+            assert cell["execution_count"] is None and not cell["outputs"]
+            compile("".join(cell["source"]), cell["id"], "exec")
     lab = next(i for i, cell in enumerate(cells) if cell["id"] == "science")
     assert cells[lab]["metadata"]["jp-MarkdownHeadingCollapsed"]
-    editable = [cell["id"] for cell in cells[:lab] if "edit-me" in cell["metadata"].get("tags", [])]
-    assert editable == ["designer", "objectives", "learner"]
     switches = next(cell for cell in cells[lab:] if cell["id"] == "physics-switches")
     settings = {}
     exec("".join(switches["source"]), settings)

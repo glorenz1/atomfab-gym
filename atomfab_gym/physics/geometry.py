@@ -44,5 +44,20 @@ def masses(species):
     return np.where(np.asarray(species) == 6, 12.011, 28.085)
 
 
+def bond_cutoff(bond, species, rows=slice(None)):
+    """Existing graphene first-shell threshold in Å, optionally in row blocks."""
+    threshold = bond * (1 + np.sqrt(3)) / 2
+    if species is None:
+        return threshold
+    z = np.asarray(species)
+    # ASE covalent radii (Å). The archived C/Si classifiers need only these two.
+    if np.all((z == 6) | (z == 14)):
+        radii = np.where(z == 6, .76, 1.11)
+    else:
+        from ase.data import covalent_radii
+        radii = covalent_radii[z]
+    return np.maximum(threshold, 1.10 * (radii[rows, None] + radii[None, :]))
+
+
 def minimum_image(delta, box):
     return delta - box * np.rint(delta / box)

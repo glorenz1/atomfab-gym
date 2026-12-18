@@ -1,6 +1,5 @@
 """State-specific, screened elastic collision responses. No target or reward input."""
 from dataclasses import dataclass
-from functools import lru_cache
 
 import numpy as np
 
@@ -9,7 +8,7 @@ from atomfab_gym.physics.atomic_motion import AtomicMotion, MotionConfig
 from atomfab_gym.physics.impact_motion import apply_recorded_impulse
 from atomfab_gym.physics.literature_rates import normal_flux
 from atomfab_gym.physics.probe import ElasticCollisions
-from .collision_response import AXIS, classify, endpoint, next_hit, verify_product
+from .collision_response import AXIS, classify, endpoint, local_cache, next_hit, verify_product
 
 
 @dataclass(frozen=True)
@@ -78,8 +77,8 @@ class PreparedRecoil:
         self._init_cache()
 
     def _init_cache(self):
-        self._cached = lru_cache(maxsize=512)(self._bank_entry)
-        self._cached_rates = lru_cache(maxsize=32)(self._rates)
+        self._cached = local_cache(self._bank_entry, 512)
+        self._cached_rates = local_cache(self._rates, 32)
 
     def __getstate__(self):
         return {k: v for k, v in vars(self).items() if k not in ("_cached", "_cached_rates")}

@@ -11,6 +11,26 @@ env:
   MKL_NUM_THREADS: "1"
 
 jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Exercise the base wheel outside the checkout
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP"
+          python -m venv base
+          . base/bin/activate
+          python -m pip install dist/*.whl
+          python -m pip check
+          python -I "$GITHUB_WORKSPACE/tests/test_package_api.py"
+          atomfab-evaluate --help
+          atomfab-benchmark --help
+
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 30

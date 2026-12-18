@@ -38,15 +38,15 @@ Paths in the table are relative to the respective Python package. All unchanged 
 
 Use `atomfab-evaluate PLAN --checkpoint MODEL --output DIRECTORY --seed 17` for a saved exposure or tabular JSON model or masked PPO ZIP. Optional `--training` verifies a recorded checkpoint hash. The CLI includes reference policies by default. Use `--baselines` with no names to omit them. In Python, `evaluate` defaults to no baselines. Request `baselines=BASELINES` from `agents.reference` to reproduce the previous default. Training records and descriptions are optional. The profile benchmark requires the physics extra.
 
-The compact evaluator returns scientific measurements. The former competition score, rules, entry instructions and scoring tests live in the separate local application. That application depends on the installed Gym and consumes `atomfab_gym.evaluation.compact.evaluate_policy`. No reverse dependency is needed.
+The compact evaluator returns scientific measurements. The [participant workflow](../hackathon/README.md) uses the installed Gym API. The Python package has no dependency on the notebook.
 
 ## Replaying scientific results
 
-- The eight observation arrays, action ordering, seeded start and per-decision streams, matching definition, rate tables and default reward arithmetic are unchanged. Keep the task settings, target order, slot count, controller, training seed, evaluation seed and numerical stack fixed. See [validation](validation.md).
+- For the original fast backend, the eight observation arrays, action ordering, seeded start and per-decision streams, matching definition, rate tables and default reward arithmetic are unchanged. Keep the task settings, target order, slot count, controller, training seed, evaluation seed and numerical stack fixed. See [validation](validation.md).
 - Existing design JSON, tabular and exposure checkpoints can be read directly. Old evaluation declarations load through `EvaluationPlan.load`. Random-start plans retain the historical fingerprint by hashing the original canonical fields. New plan JSON includes a neutral format identifier and an explicit `manual` flag.
 - New reports use `report.json`, `report.html` and the primary key `policy` in place of `participant` under `runs` and `summaries`. Historical reports can still be rendered with `report_html(report)`. For comparison ignore wall times and normalize these keys. The primary action frames and non-timing episode metrics remain comparable.
 - Existing atomistic NPZ archives retain the `atomic-fabrication-1` schema. `FabricationConfig.from_dict` translates the two older observation and reward labels on read. Newly emitted receipts use the new profile names. For trusted Python pickles referencing old modules, load with the original package and export the learned values or weights before migration.
-- Access resources with `importlib.resources.files("atomfab_gym.data")`. The compact manifest version and two literature catalog source paths changed, so their byte hashes differ. The numerical inputs and potential tables are unchanged. The wheel installs examples, notebooks and guides under `share/atomfab-gym` in the installation prefix.
+- Access resources with `importlib.resources.files("atomfab_gym.data")`. The compact manifest version and two literature catalog source paths changed, so their byte hashes differ. The numerical inputs and potential tables are unchanged. Examples, notebooks and guides now live in the checkout and source distribution. The wheel contains runtime resources and license notices. Install `.[physics]` for atomistic work or `.[viewer]` for ASE-based trajectory visualization.
 
 ## Repository layout
 
@@ -62,7 +62,8 @@ atomfab_gym/
 examples/          Four executable structure experiments
 notebooks/         Structure designer, impact experiment and atomistic environment guide
 tests/             Regression tests
-docs/              Policy, scientific and migration guides
+hackathon/         Participant notebook and instructions
+docs/              Current guides and historical evidence in history/
 licenses/          Third-party notices
 pyproject.toml
 README.md
