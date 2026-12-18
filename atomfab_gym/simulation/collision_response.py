@@ -165,3 +165,38 @@ def next_hit(rates, remaining_s, rng):
         if wait < remaining_s:
             return wait, int(rng.choice(len(rates), p=rates / total))
     return remaining_s, None
+
+
+def verify_product(lat, z, positions, structure, hold, label, record, minimum):
+    """Check the actual held product against relaxation with the same force provider."""
+    evidence = hold_evidence(hold)
+    record.update(classification=label, ejected_ids=tuple(evidence["ejecting_ids"]),
+                  broken_bonds=tuple(map(tuple, evidence["persistent_unexpected_lost_bonds"])),
+                  defect_ids=tuple(evidence["coordination_defect_ids"]))
+    if label == "atom ejection":
+        return dict(record, outcome="damage", damage=True)
+    if label not in ("verified Si–C exchange", "no change", "buckling inversion", "bond damage"):
+        return dict(record, reason=label)
+
+    # Relax the actual post-impact coordinates. Never exchange or delete atoms here.
+    final = record["positions_A"]
+    final = final - sheet_translation(lat, final, positions, z)
+    product, st, fmax = minimum(final)
+    record.update(positions_A=product, max_force_eV_A=fmax)
+    if label == "bond damage":
+        if any(not st.graph[a, b] and (st.coordination[a] < 3 or st.coordination[b] < 3)
+               for a, b in record["broken_bonds"]):
+            return dict(record, outcome="damage", damage=True)
+        return dict(record, reason="bond loss did not survive relaxation")
+    if not st.intact or any(not np.array_equal(r["site_ids"], st.site) for r in hold):
+        return dict(record, reason="hold and relaxed product disagree")
+    pairs = tuple(map(tuple, hold[-1]["exchanges"]))
+    inverted = (structure.height * st.height < 0) & (z == 14)
+    if pairs:
+        return dict(record, outcome="exchange", exchanges=pairs, damage=False)
+    if inverted.any() or label == "buckling inversion":
+        held = set.intersection(*(set(f["buckling_inversions"]) for f in hold))
+        if not held or held != set(np.flatnonzero(inverted)):
+            return dict(record, reason="unverified buckling change")
+        return dict(record, outcome="buckling inversion", damage=False)
+    return dict(record, outcome="no change", damage=False)

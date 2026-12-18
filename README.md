@@ -6,7 +6,7 @@ AtomFab Gym is an open-source Gymnasium environment for reinforcement learning a
 
 *In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
 
-On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The original `Fabrication-v0` benchmark samples synthetic exchanges, misses and damage. For physical studies, [Irradiation-v0](docs/irradiation.md) offers a fast isolated-Si rate model and optional recoil dynamics for interacting Si. The two physical approaches have different evidence and costs.
+On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The original `Fabrication-v0` benchmark samples synthetic exchanges, misses and damage. For physical studies, [Irradiation-v0](docs/irradiation.md) offers a fast isolated-Si rate model and optional recoil dynamics for interacting Si. A [quantum event library](docs/quantum_events.md) can replay small, explicitly bounded irradiation studies without evaluating forces at each step.
 
 ## Installation
 

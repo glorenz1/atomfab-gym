@@ -20,6 +20,8 @@ class IrradiationEnv(gym.Env):
 
     Without a RecoilModel use only the isolated 300 K carbon-12 rate model.
     Pass recoil=RecoilModel(...) for explicit, uncalibrated impact dynamics.
+    A compiled EventLibrary requires its exact registered preparation and
+    censors unknown marks and continuation beyond the measured basin.
     Actions pack Si slot, neighbor slot and 1–3 dwell units. Reward is one
     on intact completion and zero otherwise. Report physical costs separately.
     """
@@ -43,8 +45,10 @@ class IrradiationEnv(gym.Env):
             self.probe = probe or ScanningProbe(fwhm_A=EFFECTIVE_FWHM_A, dwell_s_per_unit=1.)
             bond_A = 1.42
         else:
-            self.model = "screened_recoil_v1"
+            self.model = getattr(recoil, "model_id", "screened_recoil_v1")
             self.probe = probe or ScanningProbe()
+            if bond_A is None:
+                bond_A = getattr(recoil, "bond_A", None)
             if bond_A is None:
                 if recoil.potential != "tersoff":
                     raise ValueError("Supply the reference sheet bond_A for this force provider")
@@ -53,7 +57,8 @@ class IrradiationEnv(gym.Env):
             raise ValueError("Use a stationary probe with fixed +z incidence")
         if not np.isfinite(bond_A) or bond_A <= 0:
             raise ValueError("Require a finite positive bond length in Å")
-        self.lattice = Lattice(design.nx, design.ny, bond=bond_A)
+        self.lattice = Lattice(design.nx, design.ny, bond=bond_A,
+                               vacuum=getattr(recoil, "vacuum_A", 30.))
         n = len(self.lattice.ids)
         self.species = np.where(self.lattice.ids < n_si, 14, 6)
         self.protected = np.isin(self.lattice.ids, design.protected)
@@ -116,13 +121,16 @@ class IrradiationEnv(gym.Env):
 
     def _info(self):
         si = self.sites[:self.design.dopant_count]
-        return dict(model=self.model, beam_keV=self.beam_keV, beam_on_s=self.beam_on_s,
+        info = dict(model=self.model, beam_keV=self.beam_keV, beam_on_s=self.beam_on_s,
                     current_pA=self.probe.current_pA, fwhm_A=self.probe.fwhm_A,
                     temperature_K=300. if self.recoil is None else self.recoil.temperature_K,
                     bank_size=None if self.recoil is None else self.recoil.bank_size,
                     potential=None if self.recoil is None else self.recoil.potential,
                     distance=matching_distance(self.costs, si), occupied=int(self.target[si].sum()),
                     steps=self.steps, exposure=self.exposure)
+        if self.model == "quantum_events_v1":
+            info.update(library_sha256=self.recoil.digest, calibrated=False)
+        return info
 
     @lru_cache(maxsize=512)
     def _channels(self, origin, dest, probe, keV):
@@ -131,13 +139,17 @@ class IrradiationEnv(gym.Env):
         return site_hazards(probe, lat.positions[lat.neighbors[origin]], lat.positions[dest], lat.box, lat.pbc, keV)
 
     def probabilities(self, action):
-        """Exact first-event probabilities within the isolated two-window model."""
-        if self.recoil is not None:
+        """First-event probabilities in the isolated model or a finite event library."""
+        if self.model == "screened_recoil_v1":
             raise ValueError("Estimate MD responses by independent exposure trials")
         if self._done or not self.action_space.contains(action) or not self.action_masks()[int(action)]:
             raise ValueError("Require an active episode and legal action")
-        _, direction, units = decode_action(int(action))
-        dest = self.lattice.neighbors[self.sites[0], direction]
+        slot, direction, units = decode_action(int(action))
+        dest = self.lattice.neighbors[self.sites[slot], direction]
+        if self.recoil is not None:
+            carbon = int(np.flatnonzero(self.sites == dest)[0])
+            return self.prepared.probabilities(self.probe, self.positions[carbon],
+                                               units*self.probe.dwell_s_per_unit, pair=(slot, carbon))
         rates = self._channels(self.sites[0], dest, self.probe, self.beam_keV)
         primary = rates[direction, 0]
         other = np.delete(rates[:, 0], direction).sum()
@@ -179,6 +191,7 @@ class IrradiationEnv(gym.Env):
 
         last = hits[-1] if hits else {}
         pairs = last.get("exchanges", ())
+        no_successor = last.get("continuation_supported") is False
         violation = False
         if pairs or event == "buckling inversion":
             proposed = self.sites.copy()
@@ -186,6 +199,9 @@ class IrradiationEnv(gym.Env):
                 proposed[[a, b]] = proposed[[b, a]]
             if self.recoil is None:
                 self.positions = self.lattice.positions[proposed]
+            elif no_successor:
+                # The catalogue already contains the verified relaxed product.
+                self.positions = last["positions_A"].copy()
             else:
                 try:
                     product = self._prepare(last["positions_A"].tobytes(), self.beam_keV, self.probe.min_angle_deg)
@@ -206,8 +222,10 @@ class IrradiationEnv(gym.Env):
         damage = last.get("damage", False)
         success = not violation and damage is False and info["distance"] == 0
         terminated = bool(success or damage or violation)
-        truncated = not terminated and (event == "unresolved" or self.steps >= self.settings.actions
+        truncated = not terminated and (event == "unresolved" or no_successor or self.steps >= self.settings.actions
                                         or self.exposure >= self.settings.exposure)
+        if no_successor:
+            info["continuation_supported"] = False
         self._done = terminated or truncated
         info.update(event=event, intended_pair=pair, focus_A=focus, hits=hits, success=success,
                     damage_source=("modeled carbon knock-on" if self.recoil is None else "held MD response")

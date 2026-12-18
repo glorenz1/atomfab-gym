@@ -47,5 +47,5 @@ testpaths = ["tests"]
 "share/atomfab-gym/examples" = [
     "examples/trimer.ipynb", "examples/hexagon.ipynb",
     "examples/islands.ipynb", "examples/utk.ipynb",
-    "examples/irradiation_validation.py",
+    "examples/irradiation_validation.py", "examples/quantum_events.py",
 ]
