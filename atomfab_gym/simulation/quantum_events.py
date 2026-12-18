@@ -351,6 +351,166 @@ class EventLibrary:
                 scores.append((float(score), (*key, n)))
         return sorted(scores, reverse=True)
 
+    def paired_estimate(self, screen, weights, *, coefficient=.5, alpha=.05):
+        """Fixed-design audit with a cheaper library on the same random draws.
+
+        For each cell, the first n of N screen trials must also have been run
+        at the target fidelity. Freeze n, N and the coefficient independently
+        of these outcomes. Keep every failure in sequence. For optional
+        stopping use bounds() instead. Weights give the physical measure,
+        e.g. study.sections * 1e8 for barns, with other nuclei masked out.
+
+        The signed correction is a diagnostic, never a clock input. Intervals
+        use the direct target sample only. They cover all marks jointly for
+        this fixed measure, conditional on the stated model and preparation.
+        """
+        def inputs(bank):
+            p = bank.study.protocol
+            if sha256(_encoded(p)).hexdigest() != bank.study.digest:
+                raise ValueError("Study protocol changed")
+            return {k: v for k, v in p.items() if k not in ("potential", "dt_fs")}
+
+        if inputs(self) != inputs(screen):
+            raise ValueError("Paired studies require identical preparations, seeds and scattering design")
+        w = np.asarray(weights, dtype=float)
+        if (w.shape != self.study.sections.shape or not np.isfinite(w).all()
+                or (w < 0).any() or not np.isfinite(w.sum()) or not np.any(w)
+                or not 0 < alpha < 1 or not 0 <= coefficient <= 1):
+            raise ValueError("Invalid weights, confidence level or fixed correction coefficient")
+        marks = ("exchange", "damage", "no change", "buckling inversion", "unresolved")
+
+        def indicators(rows):
+            return np.equal.outer([r["outcome"] for r in rows], marks).astype(float)
+
+        direct, cheap, paired, variance, raw_variance = np.zeros((5, len(marks)))
+        lo, hi, possible = np.zeros((3, len(marks)))
+        target_n = screen_n = 0
+        missing = 0.
+        # Two tails per mark and one more upper tail for each possible
+        # outcome (mark or unresolved). A union bound needs no independence.
+        tail = alpha / (np.count_nonzero(w) * (3*len(marks)-1))
+
+        def lower(count, size):
+            return betaincinv(np.maximum(count, 1), size-count+1, tail) * (count > 0)
+
+        for cell in zip(*np.nonzero(w)):
+            mass = w[cell]
+            target = self._groups.get(cell, ())
+            low = screen._groups.get(cell, ())
+            n, total = len(target), len(low)
+            if not n:
+                missing += mass
+                continue
+            if total < n:
+                raise ValueError("Screen needs the full prefix of paired target trials")
+            target_n += n
+            screen_n += total
+            y, x = indicators(target), indicators(low)
+            direct += mass * y.mean(0)
+            cheap += mass * x.mean(0)
+            paired += mass * x[:n].mean(0)
+            if n > 1:
+                # The estimator is mean(Y-bX) on the paired prefix plus
+                # b*mean(X) on its independent complement.
+                b = coefficient * (1-n/total)
+                raw_variance += mass**2 * y.var(0, ddof=1)/n
+                variance += mass**2 * (y-b*x[:n]).var(0, ddof=1)/n
+                if total > n:
+                    variance += (mass*b)**2 * x.var(0, ddof=1)/(total-n)
+            else:
+                raw_variance[:] = variance[:] = np.nan
+            k = y.sum(0)
+            known_other = n-k
+            known_other[:-1] -= k[-1]
+            lo += mass * lower(k, n)
+            hi += mass * (1-lower(n-k, n))
+            possible += mass * (1-lower(known_other, n))
+
+        corrected = direct + coefficient * (cheap-paired)
+
+        def error(v):
+            return float(np.sqrt(v)) if np.isfinite(v) else None
+
+        channels = {
+            mark: dict(direct=float(direct[i]), screen=float(cheap[i]), paired_screen=float(paired[i]),
+                       corrected=float(corrected[i]), direct_se=error(raw_variance[i]),
+                       corrected_se=error(variance[i]), sampling=(float(lo[i]), float(hi[i])),
+                       including_unknown=(float(lo[i]), float(possible[i]+missing)))
+            for i, mark in enumerate(marks)
+        }
+        return dict(target_trials=target_n, screen_trials=screen_n, unmeasured=float(missing),
+                    target_controls=self.controls_passed, screen_controls=screen.controls_passed,
+                    channels=channels)
+
+    def site_contrast(self, reference, site, outcome, *, alpha=.05):
+        """Target minus reference cross section in barns for one lattice site.
+
+        Use equal, fixed trial counts per matched cell. Geometries may differ,
+        but the struck species, velocity and random impulses must match.
+        The interval covers sampling and arbitrary assignments of unresolved
+        outcomes, conditional on the specified force and preparation models.
+        No contrast is applied to the clock.
+        """
+        if (type(site) is not int or not 0 <= site < len(self.study.species)
+                or outcome not in ("exchange", "damage", "no change", "buckling inversion")
+                or not 0 < alpha < 1):
+            raise ValueError("Check site, outcome and confidence level")
+
+        def design(bank):
+            bank._require_controls()
+            s = bank.study
+            if sha256(_encoded(s.protocol)).hexdigest() != s.digest:
+                raise ValueError("Study protocol changed")
+            return {k: v for k, v in s.protocol.items() if k not in ("positions_A", "phases", "species")}
+
+        if design(self) != design(reference):
+            raise ValueError("Contrasts require the same force, beam, cell and sampling protocol")
+        a, b = self.study, reference.study
+        i = int(np.flatnonzero(a.structure.site == site)[0])
+        j = int(np.flatnonzero(b.structure.site == site)[0])
+        if (a.species[i] != b.species[j] or len(a.phases) != len(b.phases)
+                or any(not np.array_equal(v[i], u[j]) for (_, v), (_, u) in zip(a.phases, b.phases))):
+            raise ValueError("Struck species and velocities must match")
+
+        weights = a.sections[:, i, :] * 1e8
+        tail = alpha / (4 * weights.size)
+        trials = unknown = 0
+        missing = contrast = variance = 0.
+        empirical = np.zeros(2)
+        interval = np.zeros(2)
+        for (p, cell), mass in np.ndenumerate(weights):
+            x = [r["outcome"] for r in self._groups.get((p, i, cell), ())]
+            y = [r["outcome"] for r in reference._groups.get((p, j, cell), ())]
+            n = len(x)
+            if len(y) != n:
+                raise ValueError("Each cell needs equal paired trial counts")
+            if not n:
+                missing += mass
+                continue
+            trials += n
+            x, y = np.asarray(x), np.asarray(y)
+            unknown += int(np.count_nonzero((x == "unresolved") | (y == "unresolved")))
+            d = (x == outcome).astype(float) - (y == outcome)
+            contrast += mass * d.mean()
+            variance += mass**2 * d.var(ddof=1)/n if n > 1 else np.nan
+            # Worst-case differences are in {-1, 0, 1}. Bound each
+            # discordant sign separately with one-sided binomial tails.
+            low = d - (y == "unresolved")
+            high = d + (x == "unresolved")
+            empirical += mass * np.array([low.mean(), high.mean()])
+            for side, values in enumerate((low, -high)):
+                k = np.count_nonzero(values > 0)
+                m = np.count_nonzero(values < 0)
+                gain = betaincinv(k, n-k+1, tail) if k else 0.
+                loss = 1-betaincinv(n-m, m+1, tail) if m < n else 1.
+                interval[side] += mass * (gain-loss) * (1 if side == 0 else -1)
+        uncertainty = np.array([-missing, missing])
+        return dict(pairs=trials, unresolved_pairs=unknown, unmeasured=float(missing),
+                    verified_difference=float(contrast),
+                    paired_se=float(np.sqrt(variance)) if trials and np.isfinite(variance) else None,
+                    identification=(empirical+uncertainty).tolist(),
+                    interval=(interval+uncertainty).tolist())
+
     def bounds(self, weights, outcome, *, alpha=.05):
         """Estimate resolved mass and bound total mass including unknown labels.
 

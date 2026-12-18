@@ -236,3 +236,184 @@ def test_unforced_audit_controls_renewal_without_contributing_hazard(tmp_path):
     trace["restart"] = (np.ones_like(s.positions), 0.)
     bad = s.verify_control(0, trace, stationary)
     assert not EventLibrary(s, [], controls=[bad]).controls_passed
+
+
+def test_paired_screen_is_signed_and_cannot_replace_controls():
+    import json
+    root = files("atomfab_gym.data")
+    full = EventLibrary.load(root.joinpath('recoil_80keV_dftb_single.json'))
+    screen = EventLibrary.load(root.joinpath('recoil_80keV_xtb_single.json'))
+    # Use the first draw of one real cell, then compare both cheap draws.
+    raw = json.loads(root.joinpath('recoil_80keV_xtb_single.json').read_bytes())
+    first = next(r for r in raw["records"] if r["key"][2:] == [5, 0])
+    high = EventLibrary(screen.study, [first])
+    w = np.zeros_like(high.study.sections)
+    w[0, 32, 5] = 2.
+    w[0, 32, 2] = 3.  # no target draws
+    estimate = high.paired_estimate(full, w, coefficient=1.)
+    assert not estimate['screen_controls'] and not estimate['target_controls']
+    assert estimate['unmeasured'] == 3.
+    assert estimate['target_trials'] == 1 and estimate['screen_trials'] == 2
+    channels = estimate['channels']
+    assert sum(x['corrected'] for x in channels.values()) == pytest.approx(2.)
+    assert channels['exchange']['direct'] == 0.
+    assert channels['exchange']['corrected'] == 1.
+    assert channels['unresolved']['corrected'] < channels['unresolved']['direct']
+    assert channels['exchange']['corrected_se'] is None
+    assert channels['exchange']['including_unknown'] == (0., 5.)
+    assert channels['exchange']['sampling'][1] < 2.
+    # A false positive on the paired draw can produce a negative correction.
+    one = EventLibrary(screen.study, [raw["records"][0]])
+    w[0, 32, 0] = 2.
+    other = one.paired_estimate(full, w, coefficient=1.)
+    assert other['channels']['no change']['corrected'] == -1.
+    with pytest.raises(ValueError, match="prefix"):
+        screen.paired_estimate(one, w)
+    study_bank = EventLibrary(study(), [])
+    with pytest.raises(ValueError, match="preparations"):
+        screen.paired_estimate(study_bank, w)
+    with pytest.raises(ValueError):
+        study_bank.paired_estimate(study_bank, np.zeros_like(w))
+
+
+def test_paired_full_audit_and_design_variance():
+    root = files('atomfab_gym.data')
+    target = EventLibrary.load(root.joinpath('recoil_80keV_xtb_single.json'))
+    screen = EventLibrary.load(root.joinpath('recoil_80keV_dftb_single.json'))
+    w = np.zeros_like(target.study.sections)
+    w[0, 32, :] = target.study.sections[0, 32, :] * 1e8
+    result = target.paired_estimate(screen, w)
+    assert result['target_controls'] and not result['screen_controls']
+    assert result['target_trials'] == result['screen_trials'] == 16
+    assert sum(x['direct'] for x in result['channels'].values()) == pytest.approx(w.sum())
+    for mark, x in result['channels'].items():
+        assert x['corrected'] == x['direct']
+        assert x['direct_se'] == x['corrected_se']
+        assert x['sampling'][0] <= x['direct'] <= x['sampling'][1]
+        assert x['including_unknown'][1] >= x['sampling'][1]
+        if mark != 'unresolved':
+            assert target.bounds(w, mark)['resolved'] == pytest.approx(x['direct'])
+
+
+def test_paired_variance_includes_independent_screen_draws():
+    root = files("atomfab_gym.data")
+    bank = EventLibrary.load(root.joinpath("recoil_80keV_xtb_single.json"))
+    # Two real outcomes, followed by a censored screen calculation.
+    screen = bank.extend([bank.study.failure((0, 32, 1, 2), "interrupted")])
+    weights = np.zeros_like(bank.study.sections)
+    weights[0, 32, 1] = 6.
+    report = bank.paired_estimate(screen, weights, coefficient=1.)
+    recovery = report["channels"]["no change"]
+    assert recovery["direct"] == 3.
+    assert recovery["corrected"] == pytest.approx(2.)
+    assert recovery["direct_se"] == pytest.approx(3.)
+    # Identical paired indicators and unit correction reduce to the
+    # screen mean. The plug-in variance estimates use both sample sizes.
+    assert recovery["corrected_se"]**2 == pytest.approx(4 + 4/3)
+    assert report["channels"]["unresolved"]["corrected"] == pytest.approx(4.)
+    for bad in (-.5, 1.1, np.nan):
+        with pytest.raises(ValueError):
+            bank.paired_estimate(screen, weights, coefficient=bad)
+    different = RecoilStudy(**dict(bank.study.protocol, seed=125))
+    with pytest.raises(ValueError, match="preparations"):
+        bank.paired_estimate(EventLibrary(different, []), weights)
+
+
+def test_scattering_selected_pbe_exchange_stays_outside_random_audit():
+    import json
+    audit = json.loads(files("atomfab_gym.data").joinpath("paired_recoil_audit.json").read_bytes())
+
+    def library(data):
+        return EventLibrary(RecoilStudy(**data["protocol"]), data["records"], controls=data["controls"])
+
+    target, screen = map(library, (audit["target"], audit["screen"]))
+    w = np.where(target.structure.site[None, :, None] == audit["site"], target.study.sections*1e8, 0.)
+    result = target.paired_estimate(screen, w, coefficient=audit["coefficient"])
+    assert result["target_controls"] and result["screen_controls"]
+    assert (result["target_trials"], result["screen_trials"]) == (3, 36)
+    exchange = result["channels"]["exchange"]
+    assert exchange["direct"] == 0.
+    assert exchange["corrected"] == pytest.approx(.20418128)
+    assert exchange["including_unknown"][1] > 154.
+
+    selected = audit["selected"]
+    record = selected["record"]
+    # Replicate zero is already in the independent target prefix.
+    pool = [r for r in audit["screen"]["records"] if r["key"][2] == selected["band"] and r["key"][3]]
+    hits = np.array([r["outcome"] == selected["tilt_mark"] for r in pool])
+    f = selected["uniform_fraction"]
+    q = f/len(pool) + (1-f)*hits/hits.sum()
+    assert np.all(q > 0)
+    np.testing.assert_allclose(q, selected["proposal"])
+    i = np.random.default_rng(selected["seed"]).choice(len(pool), p=q)
+    assert pool[i]["key"] == record["key"] == [0, 32, 2, 8]
+    assert record["study"] == target.study.digest
+    x, phi, dv = target.study.draw(record["key"])
+    assert x == pytest.approx(record["cm_x"]) and phi == pytest.approx(record["cm_phi_rad"])
+    assert np.linalg.norm(dv[:2]) > 0
+    assert record["exchanges"] == [[0, 32]]
+    assert record["outcome"] == "exchange" and record["md_fs"] == 320.
+    with pytest.raises(ValueError, match="missing"):
+        target.extend([record])
+
+
+def test_site_contrast_matches_lattice_site_across_atom_orders():
+    root = files("atomfab_gym.data")
+    pair, single = [EventLibrary.load(root.joinpath(f"recoil_80keV_xtb_{c}.json"))
+                    for c in ("pair", "single")]
+    # Carbon site 32 has different persistent atom IDs after adding the second Si.
+    assert pair.structure.site[33] == single.structure.site[32] == 32
+    result = pair.site_contrast(single, 32, "damage")
+    assert result["pairs"] == 16 and result["unresolved_pairs"] == 14
+    assert result["unmeasured"] == 0
+    assert result["verified_difference"] == pytest.approx(42.89873991)
+    assert result["paired_se"] == pytest.approx(32.09122471)
+    assert result["identification"] == pytest.approx([-71.22920765, 91.12304824])
+    lo, hi = result["identification"]
+    assert result["interval"][0] < lo < 0 < hi < result["interval"][1]
+    reverse = single.site_contrast(pair, 32, "damage")
+    for bound in ("identification", "interval"):
+        np.testing.assert_allclose(result[bound], -np.array(reverse[bound])[::-1])
+    # Identical observed differences are no guarantee of population agreement.
+    ex = pair.site_contrast(single, 32, "exchange")
+    assert ex["paired_se"] == 0 and ex["interval"][0] < 0 < ex["interval"][1]
+
+
+def test_site_contrast_preserves_unobserved_and_failed_mass():
+    import json
+    item = files("atomfab_gym.data").joinpath("recoil_80keV_xtb_single.json")
+    raw = json.loads(item.read_bytes())
+    s = RecoilStudy(**raw["protocol"])
+    empty = EventLibrary(s, [], controls=raw["controls"])
+    mass = s.sections[0, 32].sum() * 1e8
+    for site in (32, 1):
+        r = empty.site_contrast(empty, site, "exchange")
+        assert r["pairs"] == 0 and r["paired_se"] is None
+        assert r["unmeasured"] == pytest.approx(mass)
+        assert r["identification"] == r["interval"] == pytest.approx([-mass, mass])
+    failed = empty.extend([s.failure((0, 32, 0, 0), "nonconvergence")])
+    partial = failed.site_contrast(empty.extend(raw["records"][:1]), 32, "no change")
+    assert partial["pairs"] == partial["unresolved_pairs"] == 1
+    assert partial["paired_se"] is None
+    assert partial["unmeasured"] == pytest.approx(mass - s.sections[0, 32, 0]*1e8)
+    assert partial["identification"][0] <= 0 <= partial["identification"][1]
+    with pytest.raises(ValueError, match="equal paired"):
+        failed.site_contrast(empty, 32, "damage")
+
+
+def test_site_contrast_rejects_inapplicable_studies():
+    root = files("atomfab_gym.data")
+    pair, wide, single, failed = [EventLibrary.load(root.joinpath(f"recoil_80keV_{c}.json"))
+                                  for c in ("xtb_pair", "xtb_pair_wide", "xtb_single", "dftb_single")]
+    with pytest.raises(ValueError, match="protocol"):
+        pair.site_contrast(wide, 32, "damage")
+    with pytest.raises(ValueError, match="zero-impulse"):
+        pair.site_contrast(failed, 32, "damage")
+    with pytest.raises(ValueError, match="species"):
+        pair.site_contrast(single, 33, "damage")
+    for site, outcome, alpha in [(48, "damage", .05), (32, "unknown", .05), (32, "damage", 1.)]:
+        with pytest.raises(ValueError):
+            pair.site_contrast(single, site, outcome, alpha=alpha)
+    pair.study.protocol["seed"] += 1
+    with pytest.raises(ValueError, match="changed"):
+        pair.site_contrast(single, 32, "damage")
