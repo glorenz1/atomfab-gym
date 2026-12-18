@@ -5,10 +5,18 @@ from gymnasium import spaces
 
 from atomfab_gym.evaluation.structure_rewards import StructureRewards, custom_terms
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES, STOCHASTIC
-from .actions import decode_action
+from .actions import decode_action, fabrication_spaces
 from .assembly import GrapheneStructureEnv
 from .design import RunSettings, StructureDesign, episode_target
 from .lattice import Lattice, matching_distance
+
+
+def make_fabrication(design, settings=RunSettings(), *, backend="fast", **kwargs):
+    """Gymnasium entry point. Each backend owns its clock, reward and domain."""
+    if backend == "irradiation":
+        from .irradiation import IrradiationEnv
+        return IrradiationEnv(design, settings, **kwargs)
+    return FabricationEnv(design, settings, backend=backend, **kwargs)
 
 
 def validate_backend(design, backend):
@@ -101,16 +109,11 @@ class FabricationEnv(gym.Env):
                                   weights=reward_weights)
         xyz = self.lattice.positions
         self._offsets = self.lattice.delta(xyz[self.lattice.neighbors] - xyz[:, None])
-        self.action_space = spaces.Discrete(9 * self.si_slots)
         n = len(self.lattice.ids)
-        self.observation_space = spaces.Dict(dict(
-            si_at_site=spaces.MultiBinary(n), target_si=spaces.MultiBinary((1, n)),
-            protected=spaces.MultiBinary(n), atom_at_site=spaces.Box(0, n-1, (n,), np.int32),
-            neighbors=spaces.Box(0, n-1, (n, 3), np.int32),
-            budget=spaces.Box(0, max(settings.actions, settings.exposure), (2,), np.int32),
+        self.action_space, self.observation_space = fabrication_spaces(
+            n, self.si_slots, settings,
             site_rates=spaces.Box(0., 1., (n, 3, 4), np.float32),
-            action_mask=spaces.MultiBinary(int(self.action_space.n)),
-        ))
+        )
         if backend == "hybrid":
             for key in ("positions", "velocities", "forces"):
                 self.observation_space[key] = spaces.Box(-np.inf, np.inf, (n, 3), np.float64)

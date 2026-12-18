@@ -19,6 +19,13 @@ from atomfab_gym.physics.literature_rates import normal_flux
 from atomfab_gym.physics.probe import ElasticCollisions
 from atomfab_gym.physics.units import FS
 from .collision_response import AXIS, classify, endpoint, next_hit, verify_product
+from .first_events import probabilities, uncertainty
+
+
+def _outcome(row, pair):
+    if pair is not None and row["outcome"] == "exchange" and row["exchanges"] != [list(pair)]:
+        return "unintended exchange"
+    return row["outcome"]
 
 
 def _encoded(data):
@@ -511,17 +518,19 @@ class EventLibrary:
                     identification=(empirical+uncertainty).tolist(),
                     interval=(interval+uncertainty).tolist())
 
-    def bounds(self, weights, outcome, *, alpha=.05):
+    def bounds(self, weights, outcome, *, alpha=.05, pair=None):
         """Estimate resolved mass and bound total mass including unknown labels.
 
         Pass study.sections for Å² or hazards() for rates. Set unwanted weights
         to zero for a single nucleus. Simultaneous cell bounds spend alpha over
         all sample sizes for one prespecified outcome, including adaptive refits.
+        A pair of atom IDs separates intended from unintended exchanges.
         """
         w = np.asarray(weights)
         if (not 0 < alpha < 1 or w.shape != self.study.sections.shape
                 or not np.isfinite(w).all() or np.any(w < 0)
-                or outcome not in ("exchange", "damage", "no change", "buckling inversion")):
+                or (outcome not in ("exchange", "damage", "no change", "buckling inversion")
+                    and not (pair is not None and outcome == "unintended exchange"))):
             raise ValueError("Check weights, outcome and confidence level")
         lower = resolved = ambiguous = 0.
         missing = float(w.sum())
@@ -532,7 +541,7 @@ class EventLibrary:
             if not mass:
                 continue
             missing -= mass
-            counts = Counter(r["outcome"] for r in group)
+            counts = Counter(_outcome(r, pair) for r in group)
             n, k, u = len(group), counts[outcome], counts["unresolved"]
             totals.update(counts)
             resolved += mass * k/n
@@ -565,25 +574,37 @@ class EventLibrary:
         rates.append(unknown[-1])
         return np.array(rates), marks, unknown
 
+    def rates(self, probe, focus, *, pair=None):
+        """Empirical first-mark rates per second, with all unknown mass retained."""
+        rates, marks, _ = self._clock(probe, tuple(focus))
+        result = dict.fromkeys(("exchange", "unintended exchange", "buckling inversion", "damage"), 0.)
+        result["unresolved"] = float(rates[-1])
+        for row, rate in zip(marks, rates):
+            result[_outcome(row, pair)] += float(rate)
+        return result
+
+    def first_event_bounds(self, probe, focus, dwell, pair, alpha):
+        """Simultaneous conditional limits. Unknown collisions may also be returns."""
+        self._require_controls()
+        weights = self.hazards(probe, focus)
+        causes = ("exchange", "unintended exchange", "buckling inversion", "damage")
+        budget = alpha/(len(causes)+1)
+        intervals = {k: self.bounds(weights, k, alpha=budget, pair=pair)["interval"] for k in causes}
+        returns = self.bounds(weights, "no change", alpha=budget, pair=pair)
+        low, high = returns["interval"]
+        rate = float(weights.sum())
+        total = max(0., rate-high), max(0., rate-low)
+        return dict(uncertainty(intervals, total, dwell, alpha), counts=returns["counts"],
+                    unmeasured_s=returns["unmeasured"], unresolved_sampled_s=returns["unresolved"],
+                    scope="conditional on phase ensemble, retained scattering law and force provider")
+
     def probabilities(self, probe, focus, dwell, *, pair=None):
         """First-mark law of the finite archive, including unresolved mass.
 
         Zeros describe the empirical clock only. Use bounds() to quantify
         sampling error and incomplete coverage before interpreting these values.
         """
-        if not np.isfinite(dwell) or dwell < 0:
-            raise ValueError("Require nonnegative finite dwell seconds")
-        rates, marks, _ = self._clock(probe, tuple(focus))
-        total = rates.sum()
-        scale = -np.expm1(-total*dwell)/total if total else 0.
-        mass = dict.fromkeys(("exchange", "unintended exchange", "buckling inversion", "damage"), 0.)
-        mass.update(miss=float(np.exp(-total*dwell)), unresolved=float(rates[-1]*scale))
-        for row, rate in zip(marks, rates):
-            name = row["outcome"]
-            if pair is not None and name == "exchange" and row["exchanges"] != [list(pair)]:
-                name = "unintended exchange"
-            mass[name] += float(rate*scale)
-        return mass
+        return probabilities(self.rates(probe, focus, pair=pair), dwell)
 
     def expose(self, probe, focus, dwell, rng, *, max_hits=100):
         """First non-renewal mark. Poisson thinning skips verified returns to the basin."""

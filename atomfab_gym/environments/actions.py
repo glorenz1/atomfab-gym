@@ -5,8 +5,21 @@ import gymnasium as gym
 import numpy as np
 
 
+def fabrication_spaces(n, slots, settings, **extra):
+    """Common site observations and Si × neighbor × exposure commands."""
+    spaces = gym.spaces
+    actions = spaces.Discrete(9 * slots)
+    return actions, spaces.Dict(dict(
+        si_at_site=spaces.MultiBinary(n), target_si=spaces.MultiBinary((1, n)),
+        protected=spaces.MultiBinary(n), atom_at_site=spaces.Box(0, n-1, (n,), np.int32),
+        neighbors=spaces.Box(0, n-1, (n, 3), np.int32),
+        budget=spaces.Box(0, max(settings.actions, settings.exposure), (2,), np.int32),
+        action_mask=spaces.MultiBinary(int(actions.n)), **extra,
+    ))
+
+
 def encode_action(silicon_slot, neighbor_slot, exposure):
-    """Pack zero-based Si and neighbor slots and 1–3 synthetic units into a discrete action."""
+    """Pack zero-based Si and neighbor slots and 1–3 backend-specific exposure units."""
     if any(isinstance(x, (bool, np.bool_)) or not isinstance(x, (int, np.integer))
            for x in (silicon_slot, neighbor_slot, exposure)):
         raise ValueError("Beam commands require integer slots and exposure")

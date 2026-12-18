@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import numpy as np
 from atomfab_gym.physics.beam_model import incident_electrons
+from .first_events import competing as _competing
 
 
 def electrons(current_pA, seconds):
@@ -12,24 +13,9 @@ def electrons(current_pA, seconds):
 
 
 def competing(rates, seconds):
-    rate = np.asarray(rates, float)
-    t = np.asarray(seconds, float)
-    if (
-        rate.shape[-1] != 3
-        or not np.isfinite(rate).all()
-        or np.any(rate < 0)
-        or not np.isfinite(t).all()
-        or np.any(t < 0)
-    ):
+    if np.shape(rates)[-1:] != (3,):
         raise ValueError("Invalid rates or dwell")
-    total = rate.sum(-1)
-    hazard = total * t
-    frac = np.divide(
-        rate, total[..., None], out=np.zeros_like(rate), where=total[..., None] > 0
-    )
-    return np.concatenate(
-        (np.exp(-hazard)[..., None], (-np.expm1(-hazard))[..., None] * frac), axis=-1
-    )
+    return _competing(rates, seconds)
 
 
 def descriptors(beam, neighbors, width):

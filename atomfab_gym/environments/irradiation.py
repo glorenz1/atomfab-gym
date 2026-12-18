@@ -9,8 +9,8 @@ from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.literature_rates import EFFECTIVE_FWHM_A, site_hazards
 from atomfab_gym.physics.probe import ScanningProbe
 from atomfab_gym.simulation.collision_response import next_hit
-from atomfab_gym.simulation.experimental_transition_model import competing
-from .actions import decode_action
+from atomfab_gym.simulation.first_events import MeasuredRates, probabilities
+from .actions import decode_action, fabrication_spaces
 from .design import RunSettings, episode_target
 from .lattice import Lattice, matching_distance
 
@@ -18,7 +18,8 @@ from .lattice import Lattice, matching_distance
 class IrradiationEnv(gym.Env):
     """One fixed focus per action. Stop at the first basin change or dwell limit.
 
-    Without a RecoilModel use only the isolated 300 K carbon-12 rate model.
+    The default is the isolated 300 K carbon-12 rate model.
+    Pass measurements=MeasuredRates(...) for a single measured command.
     Pass recoil=RecoilModel(...) for explicit, uncalibrated impact dynamics.
     A compiled EventLibrary requires its exact registered preparation and
     censors unknown marks and continuation beyond the measured basin.
@@ -28,7 +29,7 @@ class IrradiationEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, design, settings=RunSettings(), *, manual=False, beam_keV=60.,
-                 probe=None, recoil=None, bond_A=None, max_hits=100):
+                 probe=None, recoil=None, bond_A=None, max_hits=100, measurements=None):
         super().__init__()
         self.design, self.settings, self.manual = design, settings, manual
         self.beam_keV, self.recoil = beam_keV, recoil
@@ -38,7 +39,13 @@ class IrradiationEnv(gym.Env):
             raise ValueError("Require positive beam energy and a positive integer collision limit")
         self.max_hits = max_hits
         n_si = design.dopant_count
-        if recoil is None:
+        self.measurements = measurements
+        if measurements is not None:
+            if (not isinstance(measurements, MeasuredRates) or recoil is not None or not manual
+                    or design.initial is None or probe is None or bond_A not in (None, 1.42)):
+                raise ValueError("MeasuredRates requires an explicit probe and manual site start without recoil")
+            self.model, self.probe, bond_A = measurements.model_id, probe, 1.42
+        elif recoil is None:
             if n_si != 1 or not 55 <= beam_keV <= 60 or bond_A not in (None, 1.42):
                 raise ValueError("Isolated rates require one Si, 55–60 keV and an ideal 1.42 Å sheet")
             self.model = "isolated_c12_v1"
@@ -63,15 +70,17 @@ class IrradiationEnv(gym.Env):
         self.species = np.where(self.lattice.ids < n_si, 14, 6)
         self.protected = np.isin(self.lattice.ids, design.protected)
         self.target = np.isin(self.lattice.ids, design.target)
-        self.action_space = spaces.Discrete(9 * n_si)
-        self.observation_space = spaces.Dict(dict(
-            si_at_site=spaces.MultiBinary(n), target_si=spaces.MultiBinary((1, n)),
-            protected=spaces.MultiBinary(n), atom_at_site=spaces.Box(0, n-1, (n,), np.int32),
-            neighbors=spaces.Box(0, n-1, (n, 3), np.int32),
-            positions_A=spaces.Box(-np.inf, np.inf, (n, 3), np.float64),
-            budget=spaces.Box(0, max(settings.actions, settings.exposure), (2,), np.int32),
-            action_mask=spaces.MultiBinary(int(self.action_space.n)),
-        ))
+        self.action_space, self.observation_space = fabrication_spaces(
+            n, n_si, settings, positions_A=spaces.Box(-np.inf, np.inf, (n, 3), np.float64),
+        )
+        self._coverage = None
+        if measurements is not None:
+            measurements.check(self.lattice, design.initial, beam_keV, probe)
+            dest = self.lattice.neighbors[list(design.initial)]
+            dwell = np.arange(1, 4)*probe.dwell_s_per_unit
+            self._coverage = measurements.coverage(dest, dwell).ravel()
+            if not np.any(self._coverage & (~self.protected[dest]).repeat(3)):
+                raise ValueError("No measured command within the allowed focus and dwell range")
         self._done = True
 
     @lru_cache(maxsize=16)
@@ -102,26 +111,33 @@ class IrradiationEnv(gym.Env):
         self.steps = self.exposure = 0
         self.beam_on_s = 0.
         self._done = False
-        return self._observe(), self._info()
+        obs = self._observe()
+        return obs, self._info(obs)
 
     def action_masks(self):
-        si = self.sites[:self.design.dopant_count]
-        dest = self.lattice.neighbors[si]
-        legal = ~np.isin(dest, si) & ~self.protected[dest]
-        available = np.arange(1, 4) <= self.settings.exposure - self.exposure
-        return (legal[..., None] & available & (not self._done)).ravel()
+        return self._legal.copy() if self._coverage is None else self._legal & self._coverage
 
     def _observe(self):
-        atoms = np.argsort(self.sites).astype(np.int32)
-        return dict(si_at_site=(self.species[atoms] == 14).astype(np.int8),
+        # Refresh once per transition. Queries can reuse the inverse site map and mask.
+        self._atoms = np.empty_like(self.sites, dtype=np.int32)
+        self._atoms[self.sites] = self.lattice.ids
+        silicon = self.species[self._atoms] == 14
+        dest = self.lattice.neighbors[self.sites[:self.design.dopant_count]]
+        editable = ~(silicon[dest] | self.protected[dest])
+        available = np.arange(1, 4) <= self.settings.exposure - self.exposure
+        self._legal = (editable[..., None] & available & (not self._done)).ravel()
+        return dict(si_at_site=silicon.astype(np.int8),
                     target_si=self.target[None].astype(np.int8), protected=self.protected.astype(np.int8),
-                    atom_at_site=atoms, neighbors=self.lattice.neighbors.astype(np.int32),
+                    atom_at_site=self._atoms.copy(), neighbors=self.lattice.neighbors.astype(np.int32),
                     positions_A=self.positions.copy(), action_mask=self.action_masks().astype(np.int8),
                     budget=np.array([self.settings.actions-self.steps, self.settings.exposure-self.exposure], np.int32))
 
-    def _info(self):
+    def _info(self, obs):
         si = self.sites[:self.design.dopant_count]
-        info = dict(model=self.model, beam_keV=self.beam_keV, beam_on_s=self.beam_on_s,
+        info = dict(backend="irradiation", calibrated=False, physical_fabrication_s=None,
+                    model_applicability_mask=obs["action_mask"].copy(),
+                    structural_action_mask=self._legal.astype(np.int8),
+                    model=self.model, beam_keV=self.beam_keV, beam_on_s=self.beam_on_s,
                     current_pA=self.probe.current_pA, fwhm_A=self.probe.fwhm_A,
                     temperature_K=300. if self.recoil is None else self.recoil.temperature_K,
                     bank_size=None if self.recoil is None else self.recoil.bank_size,
@@ -129,7 +145,14 @@ class IrradiationEnv(gym.Env):
                     distance=matching_distance(self.costs, si), occupied=int(self.target[si].sum()),
                     steps=self.steps, exposure=self.exposure)
         if self.model == "quantum_events_v1":
-            info.update(library_sha256=self.recoil.digest, calibrated=False)
+            info.update(library_sha256=self.recoil.digest, applicability="conditional collision library")
+        elif self.measurements is not None:
+            m = self.measurements
+            info.update(source=m.source, preparation=m.preparation, temperature_K=m.temperature_K,
+                        library_sha256=m.digest, applicability="observed first changes at a fixed focus")
+        else:
+            info["applicability"] = ("isolated Si, fitted thresholds" if self.recoil is None
+                                     else "explicit uncalibrated recoil dynamics")
         return info
 
     @lru_cache(maxsize=512)
@@ -138,23 +161,59 @@ class IrradiationEnv(gym.Env):
         lat = self.lattice
         return site_hazards(probe, lat.positions[lat.neighbors[origin]], lat.positions[dest], lat.box, lat.pbc, keV)
 
-    def probabilities(self, action):
-        """First-event probabilities in the isolated model or a finite event library."""
-        if self.model == "screened_recoil_v1":
-            raise ValueError("Estimate MD responses by independent exposure trials")
-        if self._done or not self.action_space.contains(action) or not self.action_masks()[int(action)]:
-            raise ValueError("Require an active episode and legal action")
+    def _command(self, action):
+        if (self._done or not self.action_space.contains(action) or isinstance(action, (bool, np.bool_))
+                or not self._legal[int(action)]):
+            return None
         slot, direction, units = decode_action(int(action))
         dest = self.lattice.neighbors[self.sites[slot], direction]
+        carbon = int(self._atoms[dest])
+        return slot, direction, units, dest, carbon
+
+    def _rates(self, action, alpha=None):
+        if self.model == "screened_recoil_v1":
+            raise ValueError("Estimate MD responses by independent exposure trials")
+        command = self._command(action)
+        if command is None:
+            raise ValueError("Require an active episode and legal action")
+        if self._coverage is not None and not self._coverage[int(action)]:
+            raise ValueError("Unmeasured focus or dwell for this preparation")
+        slot, direction, units, dest, carbon = command
+        dwell = units*self.probe.dwell_s_per_unit
+        bounds = None
         if self.recoil is not None:
-            carbon = int(np.flatnonzero(self.sites == dest)[0])
-            return self.prepared.probabilities(self.probe, self.positions[carbon],
-                                               units*self.probe.dwell_s_per_unit, pair=(slot, carbon))
-        rates = self._channels(self.sites[0], dest, self.probe, self.beam_keV)
-        primary = rates[direction, 0]
-        other = np.delete(rates[:, 0], direction).sum()
-        p = competing([primary, other, rates[:, 1].sum()], units * self.probe.dwell_s_per_unit)
-        return dict(zip(("miss", "exchange", "unintended exchange", "knock-on"), p.tolist()))
+            focus, pair = self.positions[carbon], (slot, carbon)
+            rates = self.prepared.rates(self.probe, focus, pair=pair)
+            if alpha is not None:
+                bounds = self.prepared.first_event_bounds(self.probe, focus, dwell, pair, alpha)
+        elif self.measurements is not None:
+            origin = self.sites[slot]
+            rates = self.measurements.rates(origin, dest)
+            if alpha is not None:
+                bounds = self.measurements.bounds(origin, dest, dwell, alpha)
+        else:
+            channels = self._channels(self.sites[0], dest, self.probe, self.beam_keV)
+            rates = {"exchange": float(channels[direction, 0]),
+                     "unintended exchange": float(np.delete(channels[:, 0], direction).sum()),
+                     "knock-on": float(channels[:, 1].sum())}
+        return rates, dwell, bounds
+
+    def probabilities(self, action):
+        """First-mark probabilities including censoring. No draws or state changes."""
+        rates, dwell, _ = self._rates(action)
+        return probabilities(rates, dwell)
+
+    def rate_report(self, action, *, alpha=.05):
+        """Per-second rates and simultaneous limits for one prespecified command.
+
+        Limits are unavailable for the isolated threshold fit. They never cover
+        systematic error in the physical or observation model.
+        """
+        if not 0 < alpha < 1:
+            raise ValueError("Require 0 < alpha < 1")
+        rates, dwell, bounds = self._rates(action, alpha)
+        return dict(model=self.model, dwell_s=dwell, rates_s=rates,
+                    probabilities=probabilities(rates, dwell), uncertainty=bounds)
 
     def _isolated(self, dest, dwell):
         rates = self._channels(self.sites[0], dest, self.probe, self.beam_keV)
@@ -162,7 +221,7 @@ class IrradiationEnv(gym.Env):
         if hit is None:
             return wait, []
         site = self.lattice.neighbors[self.sites[0], hit // 2]
-        atom = int(np.flatnonzero(self.sites == site)[0])
+        atom = int(self._atoms[site])
         damage = bool(hit % 2)
         return wait, [dict(atom=atom, time_s=wait, outcome="knock-on" if damage else "exchange",
                            exchanges=() if damage else ((0, atom),), damage=damage)]
@@ -170,18 +229,21 @@ class IrradiationEnv(gym.Env):
     def step(self, action):
         if self._done:
             raise gym.error.ResetNeeded("Reset before irradiation")
+        command = self._command(action)
         self.steps += 1
         event, delivered, requested, hits = "invalid", 0., 0., []
         pair = focus = None
-        if self.action_space.contains(action) and self.action_masks()[int(action)]:
-            slot, direction, units = decode_action(int(action))
-            dest = self.lattice.neighbors[self.sites[slot], direction]
-            carbon = int(np.flatnonzero(self.sites == dest)[0])
+        if command is not None and self._coverage is not None and not self._coverage[int(action)]:
+            event = "unsupported"
+        elif command is not None:
+            slot, _, units, dest, carbon = command
             pair = (slot, carbon)
             focus = self.positions[carbon].copy()
             self.exposure += units
             requested = self.probe.dwell_s_per_unit * units
-            if self.recoil is None:
+            if self.measurements is not None:
+                delivered, hits = self.measurements.expose(dest, self._atoms, requested, self.np_random)
+            elif self.recoil is None:
                 delivered, hits = self._isolated(dest, requested)
             else:
                 delivered, hits = self.prepared.expose(self.probe, focus, requested, self.np_random,
@@ -191,7 +253,8 @@ class IrradiationEnv(gym.Env):
 
         last = hits[-1] if hits else {}
         pairs = last.get("exchanges", ())
-        no_successor = last.get("continuation_supported") is False
+        measured = self.measurements is not None and command is not None
+        no_successor = measured or last.get("continuation_supported") is False
         violation = False
         if pairs or event == "buckling inversion":
             proposed = self.sites.copy()
@@ -218,19 +281,23 @@ class IrradiationEnv(gym.Env):
                     event = "exchange" if pairs == (pair,) else "unintended exchange"
         elif event == "no change":
             event = "miss"
-        info = self._info()
-        damage = last.get("damage", False)
-        success = not violation and damage is False and info["distance"] == 0
+        damage = last.get("damage", None if event == "unsupported" else False)
+        success = not violation and damage is False and bool(self.target[self.sites[:self.design.dopant_count]].all())
         terminated = bool(success or damage or violation)
         truncated = not terminated and (event == "unresolved" or no_successor or self.steps >= self.settings.actions
                                         or self.exposure >= self.settings.exposure)
+        self._done = bool(terminated or truncated)
+        obs = self._observe()
+        info = self._info(obs)
         if no_successor:
             info["continuation_supported"] = False
-        self._done = terminated or truncated
+        if event == "unsupported":
+            info["reason"] = "Unmeasured focus or dwell for this preparation"
         info.update(event=event, intended_pair=pair, focus_A=focus, hits=hits, success=success,
-                    damage_source=("modeled carbon knock-on" if self.recoil is None else "held MD response")
+                    damage_source=("measured first-change counts" if measured else
+                                   "modeled carbon knock-on" if self.recoil is None else "held MD response")
                                   if damage else None,
                     damage=damage, protected_violation=violation, requested_s=requested, delivered_s=delivered,
                     incident_electrons=incident_electrons(self.probe.current_pA, delivered),
                     observation_scope="last intact" if damage or damage is None else "current")
-        return self._observe(), float(success), terminated, truncated, info
+        return obs, float(success), terminated, truncated, info
