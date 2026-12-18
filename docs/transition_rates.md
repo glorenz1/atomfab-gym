@@ -14,7 +14,9 @@ Use `gym.make("atomfab_gym/Fabrication-v0", design=..., settings=..., backend=..
 | `irradiation` with `recoil=RecoilModel(...)` | Explicit [impact dynamics](irradiation.md). Estimate outcomes by independent trials. There is no analytic response table. |
 | `irradiation` with `measurements=table` | One registered preparation and one of its measured foci. A single command per reset. No transfer to a new geometry, beam or exposure history. |
 
-The original `FabricationEnv` and `IrradiationEnv` constructors and `Irradiation-v0` ID remain available. Irradiation uses +z incidence, a stationary probe, physical positions in Å and a binary intact-completion reward. It debits the requested level and reports the actual `delivered_s` before blanking. This excludes imaging and instrument overhead. The synthetic `site_rates` table and sensitive-site penalties have no physical interpretation here.
+The original `FabricationEnv` and `IrradiationEnv` constructors and `Irradiation-v0` ID remain available. Pass `render_mode="ansi"` or `"rgb_array"` and call `env.render()` to inspect the site map. After a censored or damaging irradiation, the map shows the last intact structure.
+
+Irradiation uses +z incidence, a stationary probe, physical positions in Å and a binary intact-completion reward. It debits the requested level and reports the actual `delivered_s` before blanking. This excludes imaging and instrument overhead. The synthetic `site_rates` table and sensitive-site penalties have no physical interpretation here.
 
 ```python
 from importlib.resources import files
@@ -35,6 +37,8 @@ with gym.make("atomfab_gym/Fabrication-v0", design=design, manual=True,
 ```
 
 ### Interpreting a report
+
+Check `info["outcome_status"]` after each irradiation. A `classified` result can include a miss. An `unresolved` hit stops the episode at the last accepted geometry. An `unsupported` command has no measured coverage and consumes no dose. An `invalid` command violates the action constraints. For batched Gymnasium results, always filter `info["damage"]` with `info["damage_known"]` before computing a damage frequency. Stacking nullable values can turn an unknown into a Boolean false. Report unknown counts alongside the classified denominator.
 
 For constant cause-specific rates $r_i$ per second, total $R$ and requested dwell $t$, the first-event probabilities are $P_0=\exp(-Rt)$ and $P_i=r_i(1-\exp(-Rt))/R$. At zero hazard the command is a miss. Physical clocks include off-target channels even at protected sites. Changing the intended Si at a shared carbon only relabels a recorded exchange.
 

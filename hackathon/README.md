@@ -8,16 +8,20 @@ Use [starter.ipynb](starter.ipynb) for the entire challenge. **Run All Cells** t
 
 ## Installation
 
-Use a fresh Python 3.11 environment. Run these commands in a terminal.
+With Python 3.11 installed, run these commands in a terminal.
 
 ```sh
 git clone https://github.com/glorenz1/atomfab-gym.git
 cd atomfab-gym
+python3.11 -m venv .venv
+. .venv/bin/activate
 python -m pip install -e ".[notebook,physics]"
 python -m jupyter lab hackathon/starter.ipynb
 ```
 
-If you already have the repository, run the last two commands from its root. A CPU is sufficient. JAX compiles kernels on the first reset and exchange. Allow a few minutes for training, evaluation and replay.
+On Windows, use `py -3.11 -m venv .venv` and `.venv\Scripts\Activate.ps1` in PowerShell. If you already have the repository and a Python 3.11 environment active, run the last two commands from its root.
+
+A CPU is sufficient. JAX compiles kernels on the first reset and exchange. Allow a few minutes for training, evaluation and replay.
 
 ## What the agent simulates
 

@@ -10,7 +10,7 @@ On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring c
 
 ## Installation
 
-From a checkout with Python 3.11 or newer, run
+AtomFab Gym **0.7.0** requires Python 3.11 or newer. From a checkout, run
 
 ```sh
 python3.11 -m venv .venv
@@ -75,7 +75,7 @@ Randomized starts use legal reverse exchanges. Manual starts must admit a path w
 
 For `K` reserved silicon slots the space is `Discrete(9 * K)`. Select a persistent Si slot, one of its three ordered neighbors and 1–3 synthetic exposure units. Import `encode_action(slot, neighbor, exposure)`, `decode_action(action)`, `legal_actions(obs)` and `silicon_sites(obs)` from `atomfab_gym`. The latter returns the current site of each Si in slot order. The mask allows detours that increase target distance.
 
-Observations contain current and target occupancy, protection, atom IDs, connectivity, remaining budgets, transition probabilities and the legal command mask. Step diagnostics include requested and realized motion, beam position, exposure, distance and occupancy changes, model scope and reward components. See the [public interface](docs/custom-agents.md) for shapes, units and stopping rules.
+All three site backends expose occupancy, targets, protected sites, atom IDs, connectivity, budgets and an action mask. The synthetic backends also provide proposal probabilities. For irradiation, use `rate_report` where available. Explicit recoil dynamics require repeated trials. See the [public interface](docs/custom-agents.md) for shapes, units and stopping rules.
 
 ## Custom reward functions
 
@@ -162,12 +162,12 @@ with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation",
     command = encode_action(0, 1, 3)
     print(env.unwrapped.rate_report(command))
     obs, reward, terminated, truncated, info = env.step(command)
-    print(info["event"], info["delivered_s"], info["hits"])
+    print(info["outcome_status"], info["event"], info["delivered_s"])
 ```
 
 The original `Irradiation-v0` ID still works. This example uses fitted thresholds for the three carbons around **one** substitutional Si. The fit has no validated joint confidence interval. See [rate limits, sensitivity and new measurements](docs/transition_rates.md) and the [recoil validation](docs/irradiation.md). Quantitative rates for interacting Si remain unestablished.
 
-The original site benchmark uses synthetic categorical probabilities on fixed sites. Exposure has no validated conversion to physical fabrication time. A trained policy's performance is specific to its model and task distribution.
+**An unresolved irradiation is a censored observation.** Keep its delivered dose and report it separately from misses. The [quantum libraries](docs/quantum_events.md) replay calculations for specific preparations. The [measurement interface](docs/transition_rates.md) accepts counts from a matching experiment. No general experimentally calibrated transition table ships with the package. Synthetic exposure has no validated conversion to fabrication time.
 
 The [beam physics notebook](notebooks/beam_physics.ipynb) explores electron-impact MD under fixed normal incidence. The [atomistic guide](notebooks/graphene_environment_guide.ipynb) traces rate sampling and product verification. Other backends include distance priors, literature rates, guided MD, hybrid atomistic models and experimental model interfaces. Each has its own applicability checks. Isolated-dopant evidence does not establish transfer to interacting silicon structures. [Scientific models and limitations](docs/scientific-backends.md)
 

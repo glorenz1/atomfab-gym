@@ -1,5 +1,29 @@
 # CPU regression and reproducibility
 
+## AtomFab Gym 0.7.0
+
+The full CPU suite passed **303 tests in 223.03 seconds** on Python 3.11.5 with no skips or failures. Gymnasium issued 76 warnings about space bounds, normalization and checking wrapped environments.
+
+Use Python 3.11 on CPU. From a clean checkout, the following commands run the full suite and the unmodified starter. The suite also executes a deliberately edited policy to check both reward conditions after export.
+
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -e ".[test,notebook,ppo]"
+python -m pip check
+python -m pytest -q
+python tests/test_starter.py
+```
+
+### Interface and reproducibility
+
+* **Gymnasium.** The fast, hybrid and irradiation site backends passed `check_env` and rendered ANSI and RGB frames. Seeded reset and step checks covered all 13 `AtomicFabrication-v0` modes, four `ContinuousControl-v0` tasks and the explicit Tersoff recoil path. The distance prior used `distance_formula_v1`. The experimental interface and collision surrogate correctly abstained on unsupported inputs.
+* **Trajectory parity.** The six seeded comparisons below matched the archived [0.7.0.dev0 revision](https://github.com/glorenz1/atomfab-gym/tree/f996effb3582955638eaa59fdd6f22e113ee4b56) across all 688 steps. The comparison covers observations, rewards, stopping flags, events and costs. New status and timestamp fields are additional diagnostics.
+* **Censoring.** Regression cases distinguish unmeasured foci, unknown collisions, rejected products and numerical failures from verified no-change outcomes. A vectorized measurement test checks the damage validity mask. The interval checks below use artificial measurement counts and existing calculations. They test accounting and numerical consistency. They cannot establish physical calibration.
+* **Installation.** All six README Python examples ran in a fresh base installation without JAX, PyTorch or tblite. The [starter instructions](../hackathon/README.md#installation) were tested separately with only the notebook and physics extras. JupyterLab served the 52-cell notebook.
+* **Starter.** Two CPU executions including archive extraction and replay took 84.5 and 122.6 seconds on a shared host. All 96 evaluation episodes had identical action frames. Each exported submission reproduced all 48 learned trajectories. A separate kernel check exercised selection, start generation, validation, saving, loading and a hybrid action on all five presets. Optional beam sweeps and reference calculations stayed off.
+
 ## Unified fabrication and first-event rates
 
 The [rate and measurement guide](transition_rates.md) describes the supported preparations and the sensitivity experiment. The reference for this comparison is [467fc11](https://github.com/glorenz1/atomfab-gym/tree/467fc11fd1b2597d650346d841e53b97d401c2f9). No new force calculations enter the event libraries.

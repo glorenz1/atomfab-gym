@@ -1,8 +1,21 @@
 # Scientific backends and historical benchmarks
 
-For current physical studies, see the [irradiation API, model audit and validation](irradiation.md).
+## Choose a Gymnasium environment
 
-The optional experiments below retain their published layouts, assumptions and interfaces. For fast training on custom structures, see the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
+Import `atomfab_gym` to register these IDs. Each accepts `reset(seed=...)` and returns observation, reward, termination, truncation and diagnostics from `step(action)`. The action units and the evidence for the response depend on the model.
+
+| ID under `atomfab_gym/` | Purpose | Evidence and limits |
+|---|---|---|
+| `Fabrication-v0` | Packed Si, carbon neighbor and exposure level | `fast` uses synthetic probabilities. `hybrid` checks synthetic proposals with short MD. `irradiation` selects a physical clock. |
+| `Irradiation-v0` | Same environment as `Fabrication-v0` with `backend="irradiation"` | [Isolated-Si fit, explicit recoil, archived quantum calculations or supplied first-event counts](transition_rates.md). The archives apply only to registered geometries and beam conditions. |
+| `AtomicFabrication-v0` | Research modes selected by `FabricationConfig` | Synthetic and distance priors, literature-rate scenarios, experimental interfaces, guided motion, impacts, free MD and force control. Each mode has its own applicability limits. |
+| `ContinuousControl-v0` | Continuous force pulses | Direct mechanical control. The pulse duration is an integration interval and has no beam-dose interpretation. |
+
+The isolated fit uses published data. The interacting-Si rate models explore hypotheses. The quantum libraries contain simulated outcomes. To replay experimental first-change counts for one preparation, supply a [measured table](transition_rates.md) with explicit unresolved counts and live time. The separate `experimental_stem` image-pair model conditions on observation retention. It abstains without supported data.
+
+For structural observations in `AtomicFabrication-v0`, read `info["outcome_status"]` or the matching action receipt. Use `classified` endpoints for resolved structural outcomes. Keep `invalid`, `unsupported`, `unstable` and `unresolved` counts separate. A failed realization can leave the last accepted structure on screen. A modeled knock-on still consumes the damage budget even when its vacancy product is unresolved. Inspect the receipt for the sampled event, verified product and delivered exposure separately. Image policies receive restricted diagnostics.
+
+See the [irradiation validation](irradiation.md) and the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
 
 ## Atomistic notebooks
 
