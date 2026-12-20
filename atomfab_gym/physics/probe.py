@@ -116,15 +116,16 @@ class ElasticCollisions:
         relative_flux = rest_p / (self.atom_gamma * self.electron_p)
         self.scale = np.pi * (atomic_numbers * FINE_STRUCTURE * HBAR_C_EV_A / (self.cm_p * beta))**2 * relative_flux
 
-    def cross_section(self, xmin):
+    def cross_section(self, xmin, *, atom=None):
         """Effective lab rate per unit electron fluence, integrated from sin²(θmin/2) to 1."""
-        s = self.screen
+        index = slice(None) if atom is None else atom
+        s, a = self.screen[index], self.a[index]
         root = np.sqrt(xmin)
         i0 = (1 - xmin) / ((s + xmin) * (1 + s))
         i1 = np.log1p((1 - xmin) / (s + xmin)) - s * i0
         ih = (np.arctan2(np.sqrt(s) * (1-root), s + root) / np.sqrt(s)
               - 1 / (1 + s) + root / (s + xmin))
-        return self.scale * (i0 - (self.beta2 + self.a) * i1 + self.a * ih)
+        return self.scale[index] * (i0 - (self.beta2[index] + a) * i1 + a * ih)
 
     def sample(self, rng, atom, xmin):
         """Draw a screened scattering angle, then boost the nuclear impulse to the lab."""

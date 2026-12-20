@@ -17,6 +17,26 @@ For structural observations in `AtomicFabrication-v0`, read `info["outcome_statu
 
 See the [irradiation validation](history/irradiation.md) and the [interactive fabrication notebook](../notebooks/interactive_fabrication.ipynb).
 
+For offline collision studies, [inverse recoil calculations](recoil-response.md) estimate the first outward flight and integrate selected regions of the scattering distribution. The [passage and capture study](recoil-response.md#passage-and-capture) separates transient bond changes from a retained structure and tests [sparse force processing](recoil-response.md#sparse-force-processing). The [paired recoil study](recoil-phase.md) tests how lattice vibrations, neighbor selection and central reattachment affect persistence. These offline diagnostics supply no structural event rates to Gymnasium. See also the [reaction-network audit](reaction-networks.md) and [adaptive verification of sampled impacts](adaptive-sampling.md).
+
+[Which beam decisions need better physical rates?](decision-directed.md) compares first-event commands using shared quantum evidence and tests when isolated-Si spatial choices survive uncertainty in the event clock.
+
+[Progress under a damage cap](damage-bounded-progress.md) asks which electronic calculations can be skipped while preserving a worst-case guarantee. It includes a worked example with the packaged PBE evidence and a test on two new interacting-Si configurations.
+
+[How much exposure can the evidence support?](verified-exposure.md) tests shared uncertainty bounds on fresh impacts and asks when damage alone can rule out a whole menu of beam commands.
+
+[Transfer between silicon arrangements](quantum-response-transfer.md) compares matched substitutions and electronic response in a local bond frame. It includes independent PBE checks, a held-out irradiation test and the limits of transporting a recoil between sheets.
+
+[Sparse electronic response](sparse-electronic-response.md) tests whether short force changes transfer across sheets. It measures the cost of predicting a verified return separately from the cost of estimating every product probability.
+
+[Randomized verification of predicted returns](return-audit.md) combines sparse electronic forecasts, basin checks and dense reference calculations on three new silicon arrangements. It compares total work at matched sampling variance and at matched sensitivity to rare transformations.
+
+[From quantum impacts to finite beam exposures](exposure-sampling.md) compares accelerated electronic verification with selective return audits on two new four-silicon sheets. It shows how to budget independent records across beam commands and keep sample exhaustion separate from structural outcomes.
+
+[Recovery, reconstruction and missed reactions](structural-evidence.md) follows two additional layouts from preparation through exposure. It combines independent return audits and checks which unresolved products admit any intact graphene assignment.
+
+[Electronic models at matched nuclei](electronic-reliability.md) gives a runnable force and energy benchmark, independent reaction checks and limits on using these data to predict cross sections.
+
 ## Atomistic notebooks
 
 From the repository root in a Python 3.11 virtual environment, install the research dependencies and open the CPU beam experiment.
