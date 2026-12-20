@@ -1,6 +1,6 @@
 # AtomFab Gym
 
-Train agents to manipulate silicon in graphene with a simulated electron beam. AtomFab Gym provides three Gymnasium environments for control and irradiation research.
+Train agents to manipulate silicon in graphene with a simulated electron beam. AtomFab Gym 1.0.0 provides three Gymnasium environments for control and irradiation research.
 
 | Gymnasium environment | What the agent sees | What it controls |
 |---|---|---|
