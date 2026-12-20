@@ -10,6 +10,46 @@ from .probe import ElasticCollisions
 
 
 @dataclass(frozen=True)
+class PulseMonitor:
+    """Count parked-beam ADF electrons through the camera's annulus.
+
+    The first integration starts at beam-on. The beam stays live between
+    readings. A count exceeding the previous cumulative mean by the specified
+    fraction requests blanking. Set relative_rise=None to record only.
+    These are sensitivity parameters, not a calibrated voltage response.
+    """
+    integration_s: float = .15
+    period_s: float = .22
+    relative_rise: float | None = .10
+    background_Hz: float = 0.
+
+    def __post_init__(self):
+        if (not np.isfinite([self.integration_s, self.period_s, self.background_Hz]).all()
+                or not 0 < self.integration_s <= self.period_s or self.background_Hz < 0):
+            raise ValueError("Use positive, nonoverlapping integrations and nonnegative background")
+        if self.relative_rise is not None and (
+                not np.isfinite(self.relative_rise) or self.relative_rise <= 0):
+            raise ValueError("Set a positive relative rise or None to record only")
+
+    def sample_times(self, dwell_s):
+        """End times of complete integrations, in live seconds after onset."""
+        if not np.isfinite(dwell_s) or dwell_s <= 0 or dwell_s/self.period_s > 65536:
+            raise ValueError("Specify positive dwell with at most 65536 monitor periods")
+        ends = np.arange(int(dwell_s/self.period_s)+1)*self.period_s + self.integration_s
+        return np.minimum(dwell_s, ends[ends <= np.nextafter(float(dwell_s), np.inf)])
+
+    def trigger_index(self, counts):
+        """First zero-based trigger using only completed counts, or None."""
+        if self.relative_rise is None or len(counts) < 2:
+            return None
+        y = np.asarray(counts, float)
+        total = np.cumsum(y[:-1])
+        above = y[1:]*np.arange(1, len(y)) > (1+self.relative_rise)*total
+        hits = np.flatnonzero((total > 0) & above)
+        return int(hits[0])+1 if hits.size else None
+
+
+@dataclass(frozen=True)
 class ADFCamera:
     pixels: tuple = (48, 48)  # rows, columns
     aim_grid: tuple = (12, 12)

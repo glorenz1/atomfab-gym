@@ -20,6 +20,18 @@ VZ2 = PARAMETERS["local_variance"]["value"]
 # target-area average. Its width is a spatial modeling assumption in Å.
 EFFECTIVE_FWHM_A = math.sqrt(8*math.log(2)*GRAPHENE_AREA_PER_ATOM_A2/(2*math.pi*PARAMETERS["target_fraction"]["value"]))
 
+# Alternative effective exchange areas in barns at 60 keV only. These are
+# conditional reanalyses, not the authors' reported microscopic cross sections.
+# Susi et al., Table I, arXiv:1407.4274. Sum all three neighboring exposures
+# in 10^8 electrons/Å², with or without capping individual fractions at one.
+# Tripathi et al., Fig. 5, arXiv:1712.08755. Grouped first-hit timing estimate
+# under the single-target convention. See docs/history/differential_calibration.md.
+EXCHANGE_60_BARN = {
+    "scan_capped": 38 / 289.44373,
+    "scan_raw": 38 / 327.17213,
+    "parked_timing": .29787,
+}
+
 
 def maximum_energy(keV, mass_u, velocity_m_s):
     """Maximum final longitudinal kinetic energy in the publication convention."""

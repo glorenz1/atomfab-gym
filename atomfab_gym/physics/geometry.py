@@ -3,6 +3,12 @@ from typing import NamedTuple
 import numpy as np
 
 
+def rotation(degrees):
+    """Positive xy rotation is clockwise on a display with y increasing down."""
+    a = np.deg2rad(degrees)
+    return np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+
+
 class Configuration(NamedTuple):
     positions: np.ndarray
     species: np.ndarray

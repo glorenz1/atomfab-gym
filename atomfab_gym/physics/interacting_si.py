@@ -24,25 +24,37 @@ def domain(env):
     return None
 
 
+def category(distances, mask):
+    """Si pair hop distances and the subset bonded to one carbon."""
+    if len(distances) == 3 and distances.max() <= 3:
+        return "compact_three"
+    pair = distances[mask]
+    if np.count_nonzero(mask) > 1:
+        return "shared"
+    if np.any(pair == 1):
+        return "adjacent"
+    if np.any(pair == 2):  # Another carbon in the ring can be shared.
+        return "shared"
+    return "nearby" if np.any((pair > 0) & (pair <= 4)) else "isolated"
+
+
+def scenario_channels(original, scenario, kind):
+    """Apply the uncalibrated sensitivity grid once per carbon, before owner allocation."""
+    weighted = original * _factors()[scenario, kind]
+    if weighted.sum() > original.sum():
+        weighted *= original.sum()/weighted.sum()
+    return weighted
+
+
 def neighborhoods(env):
     """Per-carbon owners and class, with periodic graph distances on registered sites."""
     st = env.structure
     si = np.flatnonzero(env.species == 14)
     distances = env.lattice.hops[np.ix_(st.site[si], st.site[si])]
-    compact = len(si) == 3 and distances.max() <= 3
     result = {}
     for c in np.flatnonzero(st.graph[si].any(axis=0) & (env.species == 6)):
         mask = st.graph[si, c]
-        owners = si[mask]
-        pair = distances[mask]
-        adjacent = bool(np.any(pair == 1))
-        shared = len(owners) > 1
-        # A distinct carbon elsewhere on this same Si ring may be shared.
-        shared_ring = bool(np.any(pair == 2))
-        nearby = bool(np.any((pair > 0) & (pair <= 4)))
-        kind = ("compact_three" if compact else "shared" if shared else "adjacent" if adjacent
-                else "shared" if shared_ring else "nearby" if nearby else "isolated")
-        result[int(c)] = (owners, kind)
+        result[int(c)] = (si[mask], category(distances, mask))
     return result
 
 
@@ -97,10 +109,7 @@ def hazard_table(env, focus, context=None):
     owners, ids, rates = [], [], []
     for c, original in zip(carbons,base):
         neighbors, category = context[c]
-        factor = _factors()[cfg.interaction_scenario, category]
-        weighted = original * factor
-        if weighted.sum() > original.sum():
-            weighted *= original.sum()/weighted.sum()
+        weighted = scenario_channels(original, cfg.interaction_scenario, category)
         shared = len(neighbors)>1
         for si in neighbors:
             owners.append(si); ids.append(c)

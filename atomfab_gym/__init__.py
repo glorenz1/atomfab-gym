@@ -6,13 +6,17 @@ from .evaluation.structure_rewards import RewardTransition, StructureRewards
 from .environments.design import RunSettings, StructureDesign
 from .environments.fabrication import FabricationEnv
 from .environments.irradiation import IrradiationEnv
+from .environments.stem import STEMBoxActions, STEMEnv, STEMScenario
+from .physics.microscope import PulseMonitor
 
 __all__ = ["FabricationEnv", "IrradiationEnv", "StructureDesign", "RunSettings", "StructureRewards",
-           "RewardTransition", "encode_action", "decode_action", "legal_actions", "silicon_sites"]
+           "RewardTransition", "STEMEnv", "STEMBoxActions", "STEMScenario", "PulseMonitor",
+           "encode_action", "decode_action", "legal_actions", "silicon_sites"]
 
 for _env_id, _entry_point in {
     "atomfab_gym/Fabrication-v0": "atomfab_gym.environments.fabrication:make_fabrication",
     "atomfab_gym/Irradiation-v0": "atomfab_gym.environments.irradiation:IrradiationEnv",
+    "atomfab_gym/STEM-v0": "atomfab_gym.environments.stem:STEMEnv",
     "atomfab_gym/AtomicFabrication-v0": "atomfab_gym.environments.atomistic:AtomicFabricationEnv",
     "atomfab_gym/ContinuousControl-v0": "atomfab_gym.environments.continuous_control:ContinuousControlEnv",
 }.items():
