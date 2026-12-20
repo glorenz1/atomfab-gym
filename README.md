@@ -30,7 +30,7 @@ The base installation needs only Gymnasium, NumPy and SciPy. Atomistic simulatio
 ```sh
 python -m pip install ".[notebook]"          # Synthetic training and visualization
 python -m pip install ".[notebook,ppo]"      # Optional masked PPO with PyTorch
-python -m pip install ".[notebook,physics]"  # Hackathon and JAX MD research
+python -m pip install ".[notebook,physics]"  # JAX MD research
 python -m pip install ".[notebook,reactive]" # Physics plus tblite for GFN1-xTB
 ```
 
@@ -163,10 +163,6 @@ Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook 
 | [Hexagon](examples/hexagon.ipynb) | Compare full beam-action learning with an exposure learner using greedy spatial decisions. |
 | [Islands](examples/islands.ipynb) | Trace coordinated decisions across disconnected pairs and compare planners. |
 | [UTK lettering](examples/utk.ipynb) | Compare masked PPO, learned exposure, greedy control and planning for 50 Si atoms. Install `".[notebook,ppo]"`. |
-
-## Hackathon
-
-The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")` for training, evaluation and submission replay. Install `.[notebook,physics]` and open the [starter notebook](hackathon/starter.ipynb) to design a structure, train an agent and compare it against reference controllers. JAX MD propagates a proposed swap for 1 fs, then the simulator checks the sites and bonds. Exchange proposals and damage use synthetic probabilities.
 
 ## Simulation backends and scientific limitations
 

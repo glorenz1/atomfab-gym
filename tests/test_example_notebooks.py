@@ -42,19 +42,7 @@ def test_notebook_declares_published_experiment(name, digest, evaluation_seed, s
     assert namespace["training_seed"] == 17
 
 
-def test_hackathon_starter_is_clean_and_physics_is_opt_in():
-    notebook = json.loads((ROOT / "hackathon" / "starter.ipynb").read_text())
-    assert "widgets" not in notebook["metadata"]
-    cells = notebook["cells"]
-    for cell in cells:
-        if cell["cell_type"] == "code":
-            assert cell["execution_count"] is None and not cell["outputs"]
-            assert "execution" not in cell["metadata"]
-            compile("".join(cell["source"]), cell["id"], "exec")
-
-    editable = [cell["id"] for cell in cells if "edit-me" in cell["metadata"].get("tags", [])]
-    assert editable == ["designer", "objectives", "learner"]
-    assert not {"science", "physics-switches", "navigate", "reference"} & {cell["id"] for cell in cells}
+def test_beam_physics_is_clean_and_physics_is_opt_in():
     cells = json.loads((ROOT / "notebooks/beam_physics.ipynb").read_text())["cells"]
     for cell in cells:
         if cell["cell_type"] == "code":

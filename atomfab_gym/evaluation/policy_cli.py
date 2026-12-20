@@ -1,4 +1,4 @@
-"""Evaluate a saved starter checkpoint on a declared custom structure."""
+"""Evaluate a saved policy checkpoint on a declared custom structure."""
 import argparse
 from hashlib import sha256
 import json

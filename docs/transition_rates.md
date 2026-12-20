@@ -8,7 +8,7 @@ Use `gym.make("atomfab_gym/Fabrication-v0", design=..., settings=..., backend=..
 
 | Choice | Scope and stopping rule |
 |---|---|
-| `fast`, `hybrid` | Original training and hackathon laws, including their existing rewards, masks and seeds. The hybrid check tests a proposed swap. Neither supplies a physical dose or time. |
+| `fast`, `hybrid` | Original training laws, including their existing rewards, masks and seeds. The hybrid check tests a proposed swap. Neither supplies a physical dose or time. |
 | `irradiation` | One intact Si, ideal 1.42 Å lattice, 300 K carbon-12 approximation, 55–60 keV. The endpoints constrain the fit. Intermediate energies are model predictions. |
 | `irradiation` with `recoil=bank` | Exact registered coordinates, atom order, energy and cutoff of a controlled [quantum library](history/quantum_events.md). Unknown hits censor the episode. Only verified returns permit continued irradiation of the same basin. |
 | `irradiation` with `recoil=RecoilModel(...)` | Explicit [impact dynamics](history/irradiation.md). Estimate outcomes by independent trials. There is no analytic response table. |

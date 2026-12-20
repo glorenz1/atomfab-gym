@@ -27,7 +27,7 @@ The context manager calls `close()`. Rendering returns text in `ansi` mode, an H
 
 ## Hybrid JAX MD
 
-Install `.[notebook,physics]` and use the [hackathon starter](../hackathon/starter.ipynb). Its `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
+Install `.[notebook,physics]` for hybrid JAX MD. Choosing `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
 
 ```python
 from atomfab_gym.evaluation.policy import EvaluationPlan

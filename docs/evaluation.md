@@ -6,7 +6,7 @@ The designer previews starts using legal reverse exchanges from the target. Each
 
 ## Compare policies on paired trials
 
-For the [hackathon](../hackathon/README.md), use `backend="hybrid"` in both `FabricationEnv` and `EvaluationPlan` with a sheet of at least 3 × 2 cells. The plan fingerprint includes the hybrid backend. All controllers and checkpoint replays run the same MD checks. Each action frame reports `relaxation_fs`, the integration time for an accepted swap. The offline viewer shows site assignments at action boundaries. Plans that omit the backend retain their original fast simulation and fingerprints, as in this example.
+For hybrid JAX MD, use `backend="hybrid"` in both `FabricationEnv` and `EvaluationPlan` with a sheet of at least 3 × 2 cells. The plan fingerprint includes the hybrid backend. All controllers and checkpoint replays run the same MD checks. Each action frame reports `relaxation_fs`, the integration time for an accepted swap. The offline viewer shows site assignments at action boundaries. Plans that omit the backend retain their original fast simulation and fingerprints, as in this example.
 
 ```python
 from pathlib import Path
