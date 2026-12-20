@@ -1,5 +1,45 @@
 # Validation and reproducibility
 
+## 0.8.0 · STEM training release
+
+The [release guide](stem-release.md) defines the interface, split membership,
+uncertainty assumptions, reference measurements and reproduction commands.
+These are local CPU results for the 0.8.0 source snapshot. The previous
+published checkout does not contain the complete STEM work.
+
+* The full suite passed **693 tests in 201.54 s** under Python 3.11.5.
+  The 86 Gymnasium warnings concerned space bounds, action normalization,
+  wrappers and alternative render modes. There were no skipped tests.
+  This includes the edited-policy notebook regression. The historical
+  unedited notebook measurements below are separate.
+* An isolated base installation from the wheel passed the dependency check,
+  packaged-data, registration, README, CLI and STEM benchmark checks without
+  JAX, ASE, PyTorch or tblite. The reference stack used Gymnasium 1.4.0,
+  NumPy 2.4.6 and SciPy 1.17.1. The full suite used the optional test stack.
+* The source and installed package agreed on **1,536/1,536** episodes across
+  24 task, split and acquisition combinations. JSON reports matched after
+  removing only the two wall times, including every observation and event
+  digest. The installed simulator averaged 30.9 raster and 54.9 preview
+  commands/s for this mix. The two acquisition modes are distinct experiments.
+* The wheel reproduced **6,752** rows from earlier local STEM studies
+  byte for byte. These checks preserve the original response, parked
+  feedback, post-loss and spectator-preservation results. They establish
+  software continuity. No experimental calibration follows from replay.
+
+Run these commands from source to regenerate the historical subsets for
+comparison with the release archive. Use one numerical thread as below.
+
+```sh
+out=$(mktemp -d)
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python examples/stem_benchmark.py --episodes 256 --seed 724900 --output "$out/installed-original.csv"
+python examples/stem_feedback.py --case single --case shared --case triple --episodes 256 --seed 308700 --output "$out/installed-feedback.csv"
+python examples/stem_loss.py --case single --episodes 24 --seed 637410 --output "$out/installed-loss.csv"
+python examples/stem_preservation.py --case detour --episodes 32 --output "$out/installed-preserve.csv"
+```
+
+## 0.7.1 · historical results
+
 AtomFab Gym 0.7.1 corrects [evaluation denominators](evaluation.md#which-attempts-count), protected-site distances and cache retention. ASE moved to the optional physics and viewer installations. Guides and notebooks ship in the source distribution and remain available in the checkout. The wheel retains runtime data and license notices.
 
 Local CPU checks used Python 3.11.5 and the 0.7.0 reference at `b84c76c`. The [historical record](history/validation.md) preserves earlier versions, benchmark timings, the README replay and the selected-recoil study.

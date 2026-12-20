@@ -8,9 +8,16 @@ AtomFab Gym is an open-source Gymnasium environment for reinforcement learning a
 
 On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The same [Gymnasium interface](docs/transition_rates.md) supports fast synthetic benchmarks, a fitted isolated-Si model and [quantum event libraries](docs/history/quantum_events.md) that replay specific irradiation studies without evaluating forces at each step.
 
+For sim-to-real research, [STEM-v0](docs/stem-release.md) makes the agent decide when to image, where to irradiate, how long to wait and when to stop. It receives detector counts. Scans cost dose and can change the specimen. The [instrument model](docs/stem.md) includes specimen motion, uncertain optics, competing reactions and detector feedback. Multi-Si scenarios are uncalibrated. There is no hardware access.
+
+The [lattice calibration study](docs/stem-calibration.md) compares registration with archived images. Further experiments test [scan dose and image distortion](docs/stem-raster.md), [detector feedback](docs/stem-feedback.md), [recognition of carbon loss](docs/stem-loss.md) and [placing one Si without disturbing its neighbors](docs/stem-preservation.md).
+The [endpoint study](docs/stem-endpoints.md) examines where a dopant lands after a finite pulse and whether a controller can distinguish adjacent silicon atoms. The [image review study](docs/stem-readout.md) tests how often controllers miss carbon loss during a scan.
+The [scan timing study](docs/stem-timing.md) compares repeated rasters at equal incident dose and measures the cost of checking for changes during imaging.
+The [specimen motion study](docs/stem-motion.md) tests lattice tracking on unfamiliar three-Si arrangements, including cases where extrapolating drift makes placement worse.
+
 ## Installation
 
-AtomFab Gym **0.7.1** requires Python 3.11 or newer. From a checkout, run
+AtomFab Gym **0.8.0** requires Python 3.11 or newer. From a checkout, run
 
 ```sh
 python3.11 -m venv .venv
@@ -28,6 +35,26 @@ python -m pip install ".[notebook,reactive]" # Physics plus tblite for GFN1-xTB
 ```
 
 ## Quick start
+
+### Control from STEM images
+
+The base install includes the [training and held-out panels](docs/stem-release.md). A reset gives a drawing and an empty detector. Acquire the first image explicitly.
+
+```python
+import gymnasium as gym
+from atomfab_gym import STEMEnv, stem_config
+
+with gym.make("atomfab_gym/STEM-v0", **stem_config("pair")) as instrument:
+    obs, _ = instrument.reset(seed=24)
+    obs, reward, terminated, truncated, receipt = instrument.step(STEMEnv.command(STEMEnv.SCAN))
+    print(obs["image"].shape, obs["operation_mask"], receipt["incident_electrons"])
+```
+
+For a reproducible CPU check from the source tree, run
+`python examples/stem_release.py --task pair --split validation --repetitions 2 --output /tmp/pair.json`.
+Image interpretation and reference controllers are optional and run outside the simulator.
+
+### Control from site configurations
 
 ```python
 import gymnasium as gym
