@@ -7,10 +7,11 @@ from .environments.design import RunSettings, StructureDesign
 from .environments.fabrication import FabricationEnv
 from .environments.irradiation import IrradiationEnv
 from .environments.stem import STEMBoxActions, STEMEnv, STEMScenario
+from .environments.stem_tasks import stem_config
 from .physics.microscope import PulseMonitor
 
 __all__ = ["FabricationEnv", "IrradiationEnv", "StructureDesign", "RunSettings", "StructureRewards",
-           "RewardTransition", "STEMEnv", "STEMBoxActions", "STEMScenario", "PulseMonitor",
+           "RewardTransition", "STEMEnv", "STEMBoxActions", "STEMScenario", "PulseMonitor", "stem_config",
            "encode_action", "decode_action", "legal_actions", "silicon_sites"]
 
 for _env_id, _entry_point in {
