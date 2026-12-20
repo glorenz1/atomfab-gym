@@ -30,6 +30,15 @@ jobs:
           python -I "$GITHUB_WORKSPACE/tests/test_package_api.py"
           python -I "$GITHUB_WORKSPACE/examples/stem_release.py" --task pair --split validation --repetitions 1 --output pair.json
           atomfab-evaluate --help
+      - name: Run the three default notebooks against the wheel
+        run: |
+          cd "$RUNNER_TEMP"
+          . base/bin/activate
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[notebook]"
+          python -m pip check
+          python -m jupyter nbconvert --execute --to notebook --output-dir "$RUNNER_TEMP/executed" \
+            "$GITHUB_WORKSPACE"/notebooks/*.ipynb
 
   regression:
     runs-on: ubuntu-latest

@@ -29,7 +29,7 @@ The context manager calls `close()`. Rendering returns text in `ansi` mode, an H
 
 ## Hybrid JAX MD
 
-Install `.[physics]` for the Python API or `.[notebook,physics]` for the [interactive example](../notebooks/interactive_fabrication.ipynb). Choosing `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
+Install `.[physics]` for the Python API or `.[notebook,physics]` for the [interactive example](../notebooks/fabrication.ipynb). Choosing `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
 
 ```python
 from atomfab_gym.evaluation.policy import EvaluationPlan
@@ -48,7 +48,7 @@ The hybrid observation adds `positions` (Å), `velocities` (Å/fs) and `forces` 
 
 ## Structures and sampling
 
-`StructureDesign(name, nx, ny, target, protected=(), sensitive=(), initial=None)` uses integer site IDs on a rectangular honeycomb cell. Choose `nx >= 2`, `ny >= 1` and distinct sites within each list. Each site has three neighbors. The number of target sites sets `design.dopant_count`. Leave at least one editable carbon. Protected sites cannot be sensitive, initial Si or target Si. Sensitive sites remain editable. Use `design.save(path)` and `StructureDesign.load(path)` for JSON interchange with the [editor](../notebooks/interactive_fabrication.ipynb).
+`StructureDesign(name, nx, ny, target, protected=(), sensitive=(), initial=None)` uses integer site IDs on a rectangular honeycomb cell. Choose `nx >= 2`, `ny >= 1` and distinct sites within each list. Each site has three neighbors. The number of target sites sets `design.dopant_count`. Leave at least one editable carbon. Protected sites cannot be sensitive, initial Si or target Si. Sensitive sites remain editable. Use `design.save(path)` and `StructureDesign.load(path)` for JSON interchange with the [editor](../notebooks/fabrication.ipynb).
 
 `RunSettings(displacement=2, actions=24, exposure=40, scenario="fabrication")` sets positive integer limits and the ordinary-site rate table. Choose `"fabrication"` or `"stochastic"`. Sensitive sites always use the [sensitive probabilities](#synthetic-probabilities).
 
@@ -191,7 +191,7 @@ with DecisionCost(FabricationEnv(design, settings)) as env:
 
 ## Optional controllers and masked PPO
 
-The `agents.reference` module provides random, greedy, dose-aware and graph-planning controllers via `baseline(name)`. `ExposureAgent` is a restricted comparison policy with greedy spatial decisions. All are optional. The [UTK notebook](../examples/utk.ipynb) trains a masked neural policy over complete commands. Install `".[ppo]"` for this example.
+The `agents.reference` module provides random, greedy, dose-aware and graph-planning controllers via `baseline(name)`. `ExposureAgent` is a restricted comparison policy with greedy spatial decisions. All are optional. To train a masked neural policy over complete commands on the UTK lettering, install `.[notebook,ppo]` and choose `preset = "utk"` and `run_ppo = True` in [Fabrication](../notebooks/fabrication.ipynb).
 
 ```python
 from atomfab_gym.agents.reference import ppo_policy, train_ppo

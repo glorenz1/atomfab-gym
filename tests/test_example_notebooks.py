@@ -1,13 +1,41 @@
-"""Keep each editable example's default experiment aligned with its published declaration and training protocol."""
+"""Check the three source notebooks and the frozen fabrication presets."""
 import json
 from pathlib import Path
 
 import pytest
 
+from atomfab_gym import STEMEnv, stem_config
 from atomfab_gym.evaluation.policy import EvaluationPlan
 
 
 ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOKS = ROOT / "notebooks"
+
+
+def notebook(name):
+    return json.loads((NOTEBOOKS / f"{name}.ipynb").read_text())
+
+
+def test_one_notebook_per_environment():
+    assert {p.name for p in NOTEBOOKS.glob("*.ipynb")} == {"stem.ipynb", "fabrication.ipynb", "irradiation.ipynb"}
+    assert not list((ROOT / "examples").glob("*.ipynb"))
+
+
+def test_stem_controller_runs_on_public_inputs_alone():
+    cell, = [c for c in notebook("stem")["cells"] if c["id"] == "controller"]
+    namespace = {}
+    exec("".join(cell["source"]), namespace)
+    cfg = stem_config("single", split="train")
+    assert cfg["design"].initial is None
+    agent = namespace["make_agent"](cfg["design"], 4., cfg["camera"].duration_s, 1.42)
+    with STEMEnv(**cfg) as env:
+        obs, _ = env.reset(seed=24)
+        cmd = agent(obs)
+        assert cmd["operation"] == STEMEnv.SCAN
+        obs, _, _, _, _ = env.step(cmd)
+        cmd = agent(obs)
+        assert env.action_space.contains(cmd)
+        assert obs["operation_mask"][cmd["operation"]]
 
 
 @pytest.mark.parametrize("name,digest,evaluation_seed,steps,controllers", [
@@ -22,17 +50,16 @@ ROOT = Path(__file__).resolve().parents[1]
 ], ids=["trimer", "hexagon", "islands", "utk"])
 def test_notebook_declares_published_experiment(name, digest, evaluation_seed, steps, controllers,
                                                tmp_path, monkeypatch):
-    notebook = json.loads((ROOT / "examples" / f"{name}.ipynb").read_text())
-    configuration, = [
-        cell for cell in notebook["cells"] if "configuration" in cell["metadata"].get("tags", [])
-    ]
+    cells = {c["id"]: "".join(c["source"]) for c in notebook("fabrication")["cells"]}
     monkeypatch.chdir(tmp_path)
     namespace = {}
-    exec("".join(configuration["source"]), namespace)
+    exec(cells["configuration"].replace('preset = "hexagon"', f'preset = "{name}"'), namespace)
     output = namespace["out"]
     with namespace["workspace"]:
         assert not output.is_relative_to(tmp_path)
-        saved = EvaluationPlan.load(output / "declaration.json")
+        exec(cells["designer"], namespace)
+        exec(cells["plan"], namespace)
+        saved = EvaluationPlan.load(output / "evaluation-plan.json")
     assert not output.exists()
     assert not list(tmp_path.iterdir())
     assert saved.digest == digest
@@ -42,13 +69,13 @@ def test_notebook_declares_published_experiment(name, digest, evaluation_seed, s
     assert namespace["training_seed"] == 17
 
 
-@pytest.mark.parametrize("path", sorted(ROOT.glob("examples/*.ipynb")) + sorted(ROOT.glob("notebooks/*.ipynb")),
-                         ids=lambda path: path.stem)
-def test_notebook_sources_are_clean_and_compile(path):
-    notebook = json.loads(path.read_text())
-    assert "widgets" not in notebook["metadata"]
-    for cell in notebook["cells"]:
-        if cell["cell_type"] == "code":
-            assert cell["execution_count"] is None and not cell["outputs"]
-            assert "execution" not in cell["metadata"]
-            compile("".join(cell["source"]), cell["id"], "exec")
+@pytest.mark.parametrize("name", ["stem", "fabrication", "irradiation"])
+def test_notebook_sources_are_clean_and_compile(name):
+    book = notebook(name)
+    assert "widgets" not in book["metadata"]
+    code = [cell for cell in book["cells"] if cell["cell_type"] == "code"]
+    assert [cell for cell in code if "configuration" in cell["metadata"].get("tags", [])] == [code[0]]
+    for cell in code:
+        assert cell["execution_count"] is None and not cell["outputs"]
+        assert "execution" not in cell["metadata"]
+        compile("".join(cell["source"]), cell["id"], "exec")

@@ -162,11 +162,11 @@ def test_invalid_pose_and_profile_settings(invalid):
 
 
 def test_shell_coefficients_follow_only_the_isolated_preparation():
-    from pathlib import Path
+    from importlib.resources import files
     from atomfab_gym.simulation.stem import FIRST_SHELL_A, SECOND_SHELL_A, projected_offsets
 
     lat = Lattice(4, 3, bond=1.42)
-    with np.load(Path(__file__).parents[1]/"examples/stem_preparations.npz") as data:
+    with np.load(files("atomfab_gym.data").joinpath("stem_preparations.npz")) as data:
         def displacement(name):
             observed = data[name+"_xy"]-lat.positions[:, :2]
             observed -= np.rint(observed/lat.box[:2])*lat.box[:2]

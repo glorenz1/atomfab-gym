@@ -1,5 +1,7 @@
 # Which transition rates can I use?
 
+[Open the irradiation notebook](../notebooks/irradiation.ipynb) for a runnable example.
+
 For general structure construction use the synthetic benchmark. For a physical question choose a preparation, a beam and a first event you can observe. **No available measurement establishes a transferable rate for interacting silicon.** The current evidence supports a conditional model of one substitutional Si and limited tests on specific pairs.
 
 ## Choose the environment

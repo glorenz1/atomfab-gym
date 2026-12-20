@@ -1,6 +1,7 @@
 """Check apparent scale and translation-invariant endpoint signatures on archived MAADF data."""
 import argparse
 from collections import Counter
+from importlib import resources
 from io import BytesIO
 import json
 from pathlib import Path
@@ -28,7 +29,7 @@ SCREENS = ("joint", "lattice", "raw")
 def check_geometry():
     """Evaluate projected site locations in separate archived relaxed specimens."""
     lat = Lattice(4, 3, bond=1.42)
-    with np.load(Path(__file__).with_name("stem_preparations.npz"), allow_pickle=False) as data:
+    with np.load(resources.files("atomfab_gym.data").joinpath("stem_preparations.npz"), allow_pickle=False) as data:
         for name in ("iso", "ring", "shared", "tri"):
             sites = data[name+"_sites"]
             adjacent = lat.adj[sites].any(0)

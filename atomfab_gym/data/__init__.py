@@ -1,1 +1,1 @@
-"""Packaged physical parameters, benchmark catalogs and offline viewer template."""
+"""Physical parameters, calibration geometries, quantum event records and offline replay template."""

@@ -1,4 +1,4 @@
 include docs/*.md docs/*.gif
 exclude docs/*-handoff.md
-include examples/*.ipynb examples/*.py examples/stem_preparations.npz notebooks/*.ipynb
-global-exclude *.executed.ipynb
+include examples/*.py
+include notebooks/stem.ipynb notebooks/fabrication.ipynb notebooks/irradiation.ipynb

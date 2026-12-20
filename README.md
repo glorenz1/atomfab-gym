@@ -63,7 +63,7 @@ python examples/stem_release.py --task pair --split validation --repetitions 2 -
 
 *In this seeded synthetic replay, greedy positioning and learned exposure complete a ring in four commands. Motion between recorded sites is interpolated.*
 
-Supply sites on a periodic sheet of `4 * nx * ny` sites or use the [structure editor](notebooks/interactive_fabrication.ipynb). The target fixes the number of Si atoms. Random starts use legal reverse moves. For a fixed start, supply `initial` and set `manual=True`. Graph reachability alone cannot establish physical stability.
+Supply sites on a periodic sheet of `4 * nx * ny` sites or use the [structure editor](notebooks/fabrication.ipynb). The target fixes the number of Si atoms. Random starts use legal reverse moves. For a fixed start, supply `initial` and set `manual=True`. Graph reachability alone cannot establish physical stability.
 
 ```python
 from atomfab_gym import FabricationEnv, RunSettings, StructureDesign, decode_action
@@ -107,13 +107,22 @@ with gym.make("atomfab_gym/Irradiation-v0", design=hop, manual=True, beam_keV=60
 
 The default rate law applies to one substitutional Si at 55–60 keV. For a specific preparation, use [measured rates or quantum events](docs/transition_rates.md) or [simulate individual recoils](docs/quantum_events.md). A sampled collision alone cannot establish a stable exchange. Keep unresolved outcomes separate from misses.
 
-## Examples
+## Notebooks
 
-Open a notebook with `python -m jupyter lab examples/trimer.ipynb`.
+Open [the notebooks](notebooks/) from a checkout or extracted source distribution. All three run with the `notebook` extra on CPU. Start at the configuration cell and run the remaining cells in order.
 
-- [Trimer](examples/trimer.ipynb) compares sparse and shaped rewards. [Hexagon](examples/hexagon.ipynb) compares learning full commands with learning exposure.
-- [Islands](examples/islands.ipynb) coordinates disconnected clusters. [UTK lettering](examples/utk.ipynb) uses masked PPO for 50 Si atoms.
-- [Interactive fabrication](notebooks/interactive_fabrication.ipynb) lets you draw a target, train a policy and replay paired trials. Install `.[notebook,physics]` to check proposed swaps with hybrid JAX MD.
+```sh
+python -m pip install -e ".[notebook]"
+python -m jupyter lab notebooks/
+```
+
+| Notebook | Experiment |
+|---|---|
+| [STEM](notebooks/stem.ipynb) | Read detector counts, command a continuous beam, learn a dwell setting and evaluate on held-out conditions with imaging costs and damage bounds. |
+| [Fabrication](notebooks/fabrication.ipynb) | Paint a target or choose trimer, hexagon, islands or UTK. Compare training rewards and controllers, then replay the paired trials. |
+| [Irradiation](notebooks/irradiation.ipynb) | Compare scattering thresholds, sample competing events and inspect a GFN1-xTB recoil library with uncertainty bounds. |
+
+For optional runs install `.[notebook,physics]` for hybrid JAX MD and live Tersoff recoil or `.[notebook,ppo]` for masked PPO. The [standalone Python scripts](examples/) reproduce benchmarks and calibration checks.
 
 ## Scientific references
 

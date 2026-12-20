@@ -1,5 +1,7 @@
 # AtomFab Gym 1.0.0 · STEM training protocol
 
+[Open the STEM notebook](../notebooks/stem.ipynb) for a runnable example.
+
 **Ready for RL research in simulation.** Use `atomfab_gym/STEM-v0` for control
 from detector counts. The protocol identifier is `stem-2026.1`. The learning
 problem is to decide when to inspect a changing specimen, where to point,
