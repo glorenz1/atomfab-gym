@@ -11,13 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("name,digest,evaluation_seed,steps,controllers", [
-    ("trimer", "dab141efc28c745741da50c57d55fec502642d787abca707d3ac0bc8cba0490a",
+    ("trimer", "e279826e724e317e11aeae36b1d7a904f3145180d475a33c6e4e52a55582da5d",
      845319, 1024, ("random", "greedy")),
-    ("hexagon", "dfe0c05459a6d4b04ac2b8eee175eeec3254ef1c5a77d21f0bf18604dbba2aec",
+    ("hexagon", "09334722873958539e05c0eab3e59de4c7fdaa6e043271e76cc2ce1855b9ce6a",
      7303, 256, ("random", "greedy", "dose_aware", "planner")),
-    ("islands", "292900eaf226b56c54293481f114049b34d7233e4577b76f279e9a4a52bd0c54",
+    ("islands", "1b228f227fe652fd3ba34c39a2c5848ca702ef666c8b876f5c09440da6d6c8b0",
      7302, 256, ("random", "greedy", "dose_aware", "planner")),
-    ("utk", "4bbc7af8ec9ba9e16a69ad4970dcf3703213179f5ee523a4559fd6815b186110",
+    ("utk", "28f265f19a650e8c5faf21d74c3b400c0e6c1052d53c760815768fccd9609de3",
      8675309, 2048, ("greedy", "planner")),
 ], ids=["trimer", "hexagon", "islands", "utk"])
 def test_notebook_declares_published_experiment(name, digest, evaluation_seed, steps, controllers,
@@ -42,16 +42,13 @@ def test_notebook_declares_published_experiment(name, digest, evaluation_seed, s
     assert namespace["training_seed"] == 17
 
 
-def test_beam_physics_is_clean_and_physics_is_opt_in():
-    cells = json.loads((ROOT / "notebooks/beam_physics.ipynb").read_text())["cells"]
-    for cell in cells:
+@pytest.mark.parametrize("path", sorted(ROOT.glob("examples/*.ipynb")) + sorted(ROOT.glob("notebooks/*.ipynb")),
+                         ids=lambda path: path.stem)
+def test_notebook_sources_are_clean_and_compile(path):
+    notebook = json.loads(path.read_text())
+    assert "widgets" not in notebook["metadata"]
+    for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
             assert cell["execution_count"] is None and not cell["outputs"]
+            assert "execution" not in cell["metadata"]
             compile("".join(cell["source"]), cell["id"], "exec")
-    lab = next(i for i, cell in enumerate(cells) if cell["id"] == "science")
-    assert cells[lab]["metadata"]["jp-MarkdownHeadingCollapsed"]
-    switches = next(cell for cell in cells[lab:] if cell["id"] == "physics-switches")
-    settings = {}
-    exec("".join(switches["source"]), settings)
-    for key in ("RUN_IMPACT", "RUN_SWEEPS", "RUN_REFERENCE"):
-        assert settings[key] is False

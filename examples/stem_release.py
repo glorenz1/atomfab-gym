@@ -1,4 +1,4 @@
-"""Reproduce the v0.8 STEM benchmark. No learning framework or hardware needed."""
+"""Reproduce the stem-2026.1 benchmark. No learning framework or hardware needed."""
 
 import argparse
 import json

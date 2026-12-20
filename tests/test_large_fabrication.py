@@ -65,7 +65,7 @@ def test_large_design_roundtrip_and_distances(name, nx, ny, target, count, setti
         for controller in ("greedy", "planner"):
             assert obs["action_mask"][baseline(controller)(obs)]
         obs, _, _, _, info = env.step(baseline("greedy")(obs))
-        assert info["distance"] == matching_distance(env.sim.target_costs, np.flatnonzero(obs["si_at_site"]))
+        assert info["distance"] == matching_distance(env.target_costs, np.flatnonzero(obs["si_at_site"]))
         np.testing.assert_array_equal(before, env.reset(seed=31)[0]["si_at_site"])
         assert not {"adj", "hops"}.intersection(vars(env.lattice))
 

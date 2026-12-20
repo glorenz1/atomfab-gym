@@ -82,6 +82,10 @@ class STEMEnv(gym.Env):
                 or len(keep) != len(set(keep)) or len(keep) >= design.dopant_count):
             raise ValueError("preserve_si needs distinct target Si sites and at least one mobile Si")
         self.preserve_si = tuple(sorted(map(int, keep)))
+        self._drawing = dict(target_si=np.isin(lat.ids, design.target).astype(np.int8),
+                             protected=np.isin(lat.ids, design.protected).astype(np.int8))
+        if keep:
+            self._drawing["preserve_si"] = np.isin(lat.ids, keep).astype(np.int8)
         initial = design.initial if manual else None
         if manual and not set(keep).issubset(initial or ()):
             raise ValueError("Manual starts must contain every Si to preserve")
@@ -202,7 +206,6 @@ class STEMEnv(gym.Env):
         return np.random.default_rng(np.random.SeedSequence(self._seed, spawn_key=key))
 
     def _observe(self):
-        lat = self.lattice
         remaining = max(0., self.electron_budget - self._spent)
         limit = remaining / incident_electrons(self.current_pA, 1.) - self._delay_limit
         limit = min(self.max_dwell_s, max(0., limit))
@@ -217,12 +220,11 @@ class STEMEnv(gym.Env):
                    image_age_s=np.asarray(self._age or 0.),
                    max_pulse_s=np.asarray(limit, float),
                    budget=np.array([self.max_steps-self._steps, remaining]), operation_mask=mask,
-                   target_si=np.isin(lat.ids, self.design.target).astype(np.int8),
-                   protected=np.isin(lat.ids, self.design.protected).astype(np.int8))
+                   target_si=self._drawing["target_si"].copy(), protected=self._drawing["protected"].copy())
         if self.scan_passes > 1:
             obs["scan_frames"] = self._frames.copy()
         if self.preserve_si:
-            obs["preserve_si"] = np.isin(lat.ids, self.preserve_si).astype(np.int8)
+            obs["preserve_si"] = self._drawing["preserve_si"].copy()
         if self.monitor is not None:
             counts = np.zeros(self.observation_space["pulse_counts"].shape, np.int64)
             n = 0
@@ -239,6 +241,48 @@ class STEMEnv(gym.Env):
                     beam_on_s=self._live,
                     total_electrons=self._spent, imaging_electrons=self._scan_electrons)
 
+    def _scan(self):
+        """Acquire one image, retaining individual passes only for an ordered raster."""
+        rng = self._rng(3*self._steps + 1)
+        if self.scan_passes > 1:
+            batch = self._response.sample_raster(
+                self._sites, self.camera, rng, start=self._time, passes=self.scan_passes,
+                fluence=self._fluence, vacancy=self._vacancy)
+            self._sites, events = batch["last_intact"], batch["events"]
+            expected, reason = batch["expected"], batch["reason"]
+        else:
+            self._sites, events, expected, reason = self._response.expose(
+                self._sites, self._time, self.camera.duration_s, rng, camera=self.camera,
+                detector_areas=self._detector, fluence=self._fluence, vacancy=self._vacancy)
+        if reason is None:
+            counts = self._rng(3*self._steps + 2).poisson(expected)
+            if self.scan_passes > 1:
+                self._frames = counts.clip(0, np.iinfo(np.int32).max).astype(np.int32)
+                counts = self._frames.sum(axis=0)
+            self._frame = counts.clip(0, np.iinfo(np.int32).max).astype(np.int32)
+            self._age = 0.
+        return events, reason
+
+    def _pulse(self, xy, request):
+        """Settle with the beam blanked, then let the detector shorten the live interval."""
+        sc = self._response.scenario
+        self._time += sc.settle_s
+        focus = sc.field_scale*xy + self._rng(3*self._steps).normal(0., sc.pointing_std_A, 2)
+        delivered = request + sc.blank_delay_s
+        trace = None
+        if self.monitor is not None:
+            trace = PulseTrace(self.monitor, request, sc.blank_delay_s,
+                               self._detector, self._rng(3*self._steps + 2, 1))
+        self._sites, events, _, reason = self._response.expose(
+            self._sites, self._time, delivered, self._rng(3*self._steps + 1), focus=focus,
+            detector_areas=self._detector, fluence=self._fluence, trace=trace)
+        if trace is not None:
+            # On censoring reserve the deadline but withhold the incomplete readout.
+            delivered = trace.deadline
+            self._trace = trace if reason is None else None
+        self._age = delivered + sc.settle_s
+        return events, reason, delivered, focus, trace
+
     def step(self, action):
         if self._done:
             raise gym.error.ResetNeeded("Reset before giving another command")
@@ -252,83 +296,46 @@ class STEMEnv(gym.Env):
         if op == self.PULSE and request <= 0:
             raise ValueError("A pulse requires positive dwell_s")
         self._steps += 1
-        response = self._response
         reason, delivered, cost = None, 0., 0.
-        events, focus = [], None
-        trace = None
+        events, focus, trace = [], None, None
         status = "delivered"
+        # Reserve the largest blanking delay without revealing the sampled scenario.
+        reserve = self.scan_cost if op == self.SCAN else incident_electrons(
+            self.current_pA, request + self._delay_limit)
         if op == self.FINISH:
-            reason, status = "declared", "declared"
+            reason = status = "declared"
         elif op == self.ABORT:
-            reason, status = "aborted", "aborted"
+            reason = status = "aborted"
         elif op == self.PULSE and self._age != 0:
             status = "scan required"
+        elif reserve > self.electron_budget - self._spent:
+            status = "over budget"
+        elif op == self.PULSE and self._vacancy is not None:
+            # Keep the ordinary mask. No post-loss pulse dynamics are supported.
+            reason, status = "pulse after loss", "outside response model"
         else:
-            scan = op == self.SCAN
-            # Reserve worst-case blanking overrun without revealing which scenario
-            # was drawn. Never silently clip the requested dwell.
-            reserve = self.scan_cost if scan else incident_electrons(
-                self.current_pA, request + self._delay_limit)
-            if reserve > self.electron_budget - self._spent:
-                status = "over budget"
-            elif not scan and self._vacancy is not None:
-                # Score the decision, before extrapolating into a second pulse.
-                # The controller received the same command mask as on intact Si.
-                reason, status = "pulse after loss", "outside response model"
+            if op == self.SCAN:
+                events, reason = self._scan()
+                delivered, cost = self.camera.duration_s, self.scan_cost
+                self._scan_electrons += cost
             else:
-                if scan:
-                    delivered, cost = self.camera.duration_s, self.scan_cost
-                    self._scan_electrons += cost
-                else:
-                    delivered = request + response.scenario.blank_delay_s
-                    cost = incident_electrons(self.current_pA, delivered)
-                    self._time += response.scenario.settle_s
-                    focus = response.scenario.field_scale*cmd["xy_A"] + self._rng(3*self._steps).normal(
-                        0., response.scenario.pointing_std_A, 2)
-                    if self.monitor is not None:
-                        trace = PulseTrace(self.monitor, request, response.scenario.blank_delay_s,
-                                           self._detector, self._rng(3*self._steps+2, 1))
-                rng = self._rng(3*self._steps+1)
-                if scan and self.scan_passes > 1:
-                    batch = response.sample_raster(
-                        self._sites, self.camera, rng, start=self._time, passes=self.scan_passes,
-                        fluence=self._fluence, vacancy=self._vacancy)
-                    self._sites, events = batch["last_intact"], batch["events"]
-                    expected, reason = batch["expected"], batch["reason"]
-                else:
-                    self._sites, events, expected, reason = response.expose(
-                        self._sites, self._time, delivered, rng, focus=focus,
-                        camera=self.camera if scan else None, detector_areas=self._detector,
-                        fluence=self._fluence, trace=trace, vacancy=self._vacancy)
-                if events and events[-1][1].kind == "knock-on" and reason is None:
-                    self._vacancy = events[-1][1].site
-                if not scan:
-                    if trace is not None:
-                        # On censoring without a prior trigger reserve full live time.
-                        # The unavailable tail cannot produce an observable trace.
-                        delivered = trace.deadline
-                        cost = incident_electrons(self.current_pA, delivered)
-                        self._trace = trace if reason is None else None
-                    self._age = delivered + response.scenario.settle_s
-                self._violation |= any(m.kind == "exchange" and m.site in self.design.protected
-                                       for _, m in events)
-                self._departed |= any(m.origin in self.preserve_si for _, m in events)
-                self._time += delivered
-                self._live += delivered
-                self._spent += cost
-                if scan and reason is None:
-                    counts = self._rng(3*self._steps+2).poisson(expected)
-                    if self.scan_passes > 1:
-                        self._frames = counts.clip(0, np.iinfo(np.int32).max).astype(np.int32)
-                        counts = self._frames.sum(axis=0)
-                    self._frame = counts.clip(0, np.iinfo(np.int32).max).astype(np.int32)
-                    self._age = 0.
-                if reason is not None:
-                    status = "outside intact model"
-                    self._frame.fill(0)
-                    if self.scan_passes > 1:
-                        self._frames.fill(0)
-                    self._age = None
+                events, reason, delivered, focus, trace = self._pulse(cmd["xy_A"], request)
+                cost = incident_electrons(self.current_pA, delivered)
+            self._time += delivered
+            self._live += delivered
+            self._spent += cost
+            self._violation |= any(m.kind == "exchange" and m.site in self.design.protected
+                                   for _, m in events)
+            self._departed |= any(m.origin in self.preserve_si for _, m in events)
+            if reason is not None:
+                status = "outside intact model"
+                self._frame.fill(0)
+                if self.scan_passes > 1:
+                    self._frames.fill(0)
+                self._age = None
+            elif events and events[-1][1].kind == "knock-on":
+                self._vacancy = events[-1][1].site
+
         terminal = reason in ("declared", "aborted", "damage", "knock-on", "reconstruction",
                               "pulse after loss")
         if reason is None and self._steps >= self.max_steps:

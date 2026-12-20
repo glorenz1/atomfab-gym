@@ -44,9 +44,9 @@ def sheet_translation(lattice, x, reference_xyz, species):
     return shift
 
 
-def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacancy=False, off_lattice=False):
+def analyze(lattice, x, species, reference=None, *, site_shift=None, off_lattice=False):
     """Off-lattice specimens may have vacancies or adatoms but cannot score as intact."""
-    expected_count = len(species) if off_lattice else len(lattice.ids) - int(allow_vacancy)
+    expected_count = len(species) if off_lattice else len(lattice.ids)
     if x.shape != (expected_count, 3) or not np.isfinite(x).all():
         raise ValueError("Finite complete (N,3) atomic coordinates required")
     def separation(axis, targets):
@@ -73,7 +73,7 @@ def analyze(lattice, x, species, reference=None, *, site_shift=None, allow_vacan
     valid = site >= 0
     occ = np.bincount(site[valid], minlength=len(lattice.ids))
     site[valid & (occ[np.maximum(site, 0)] > 1)] = -1
-    intact = bool(not (allow_vacancy or off_lattice) and np.all(site >= 0)
+    intact = bool(not off_lattice and np.all(site >= 0)
                   and np.array_equal(graph, lattice.adj[np.ix_(site, site)]))
     vacant = tuple(map(int, np.flatnonzero(occ == 0)))
     if reference is not None and np.all(site >= 0):
@@ -141,126 +141,3 @@ def defect_atoms(lattice, structure, initial_sites, last_intact_graph=None):
         wrong = changed & (wrong | ~assigned[:, None] | ~assigned[None, :])
     ids = np.flatnonzero(wrong.any(axis=1) | (structure.coordination != lattice.adj.sum(1)[index]))
     return set(ids.tolist()).union(structure.detached)
-
-
-def classify_endpoint(lattice, species, initial_sites, before, after, start, end, report, defects, *,
-                      peak_displacement=None, unsafe=None, success=False, synthetic=False, synthetic_damage=False):
-    """Describe measured action endpoints. An unassigned basin alone is not a material defect."""
-    groups = {}
-    def add(name, ids):
-        ids = sorted(set(map(int, ids)))
-        if ids:
-            groups[name] = ids
-
-    pairs = report["exchanges"]
-    add("verified_exchange", np.asarray(pairs, int).ravel())
-    if before.intact and not synthetic:
-        owner = np.argsort(before.site)
-        candidates = []
-        for a in np.flatnonzero((species == 14) & (after.site >= 0) & (before.site != after.site)):
-            b = owner[after.site[a]]
-            if species[b] == 6 and after.site[b] == before.site[a] and [int(a), int(b)] not in pairs:
-                candidates.extend((a, b))
-        add("unverified_reciprocal_swap", candidates)
-    add("synthetic_swap", np.asarray(report.get("synthetic_swaps", []), int).ravel())
-    add("bond_breaking", np.asarray(report["bonds_lost"], int).ravel())
-    add("bond_formation", np.asarray(report["bonds_formed"], int).ravel())
-    add("buckling_inversion", report["buckling_inversions"])
-    add("coordination_defect", np.flatnonzero(after.coordination != lattice.adj.sum(1)[
-        np.where(after.site >= 0, after.site, initial_sites)]))
-    add("invalid_site_assignment", np.flatnonzero(after.site < 0))
-    if after.collision:
-        x = end["unwrapped"]
-        distances = np.linalg.norm(lattice.delta(x[:, None] - x[None, :]), axis=2)
-        add("collision", np.argwhere(np.triu(distances < 0.85, 1)).ravel())
-    add("detached_atom", after.detached)
-    if after.detached and not lattice.pbc[2]:
-        z = end["unwrapped"][:, 2]
-        height = z - np.median(z)
-        vz = end["velocities"][:, 2] - np.median(end["velocities"][:, 2])
-        add("ejection_candidate", [i for i in after.detached if abs(height[i]) > 2.5 and height[i]*vz[i] > 0])
-    add("bond_or_coordination_defect", defects)
-    if report["vacancy_candidates"]:
-        add("vacancy_candidate", [a for a in after.detached if before.site[a] in report["vacancy_candidates"]])
-    if peak_displacement is not None and not synthetic:
-        residual = np.linalg.norm(end["unwrapped"] - start["unwrapped"], axis=1)
-        same = (before.site == after.site) & (after.site >= 0) & np.all(before.graph == after.graph, axis=1)
-        add("reversible_displacement", np.flatnonzero(same & (peak_displacement >= 0.1) & (residual <= 0.05)))
-    stable = unsafe in (None, "collision", "protected site changed during MD")
-    ids = sorted(set().union(*groups.values()))
-    types = list(groups)
-    if not types and stable:
-        types.append("no_structural_change")
-    if synthetic_damage:
-        types.append("synthetic_damage")
-    if not stable:
-        types.append("unstable")
-    return dict(types=types, atoms_by_type=groups, atom_ids=ids, species=species[ids].tolist(),
-                start_fs=float(start["time_fs"]), time_fs=float(end["time_fs"]),
-                initial_xyz_A=start["unwrapped"][ids].tolist(), final_xyz_A=end["unwrapped"][ids].tolist(),
-                initial_coordination=before.coordination[ids].tolist(), final_coordination=after.coordination[ids].tolist(),
-                bonds_lost=report["bonds_lost"], bonds_formed=report["bonds_formed"],
-                vacant_sites=list(after.vacant), vacancy_candidates=report["vacancy_candidates"],
-                initial_energy_eV={k: float(start[k]) for k in ("potential_eV","kinetic_eV","guiding_eV")},
-                final_energy_eV={k: float(end[k]) for k in ("potential_eV","kinetic_eV","guiding_eV")},
-                exchange_success=bool(pairs and unsafe is None and not after.collision and not synthetic),
-                topology_valid=bool(after.intact and not after.collision),
-                structural_damage=bool(defects or after.collision) and not synthetic,
-                goal_complete=bool(success), numerically_stable=stable,
-                synthetic_damage=bool(synthetic_damage), source="synthetic" if synthetic else "atomistic", failure=unsafe)
-
-
-class ActionIntegrity:
-    """Streaming defect evidence on integrated coordinates. Persistence is limited to the sampled hold."""
-    def __init__(self, initial_graph=None):
-        self.initial_graph = initial_graph
-        self.ever_missing = None if initial_graph is None else np.zeros_like(initial_graph)
-        self.observed = set()
-        self.samples = 0
-        self.hold_samples = 0
-        self.hold_defects = set()
-        self.hold_missing = set()
-        self.hold_ejected = set()
-
-    def observe(self, lattice, state, initial_sites, reference_graph, frame, *, hold):
-        self.samples += 1
-        if self.initial_graph is not None:
-            self.ever_missing |= self.initial_graph & ~state.graph
-        defects = set() if state.intact else defect_atoms(lattice, state, initial_sites, reference_graph)
-        self.observed.update(defects)
-        if not hold:
-            return
-        missing = set()
-        ejected = set()
-        if defects:
-            for i,j in zip(*np.where(np.triu(reference_graph & ~state.graph, 1))):
-                a,b = state.site[[i,j]]
-                if (i in defects or j in defects) and (min(a,b) < 0 or lattice.adj[a,b]):
-                    missing.add((int(i),int(j)))
-            if state.detached and not lattice.pbc[2]:
-                z = frame["unwrapped"][:,2]
-                height = z - np.median(z)
-                v = frame["velocities"][:,2]
-                outward = height * (v - np.median(v)) > 0
-                ejected = {int(i) for i in state.detached if abs(height[i]) > 5 and outward[i]}
-        if self.hold_samples == 0:
-            self.hold_defects, self.hold_missing, self.hold_ejected = defects, missing, ejected
-        else:
-            self.hold_defects &= defects
-            self.hold_missing &= missing
-            self.hold_ejected &= ejected
-        self.hold_samples += 1
-
-    def result(self, endpoint_defects, complete, final_graph=None):
-        held = complete and self.hold_samples >= 2
-        repaired = None
-        if self.samples and self.ever_missing is not None and final_graph is not None:
-            repaired = np.argwhere(np.triu(self.ever_missing & final_graph, 1)).tolist()
-        persistent_bonds = [(i,j) for i,j in sorted(self.hold_missing)
-                            if i in self.hold_defects or j in self.hold_defects]
-        return dict(transient_broken_and_reformed_bonds=repaired,
-                    transient_disruption_atom_ids=sorted(self.observed - endpoint_defects) if self.samples else None,
-                    hold_samples=self.hold_samples, persistent_defect_atom_ids=sorted(self.hold_defects) if held else None,
-                    persistent_broken_bonds=[list(p) for p in persistent_bonds] if held else None,
-                    persistent_structural_damage=bool(persistent_bonds or self.hold_ejected) if held else None,
-                    ejected_atom_ids=sorted(self.hold_ejected) if held else None)

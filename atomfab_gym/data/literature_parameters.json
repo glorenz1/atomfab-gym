@@ -1,5 +1,5 @@
 {
-  "model": "literature_beam_v1",
+  "model": "isolated_c12_v1",
   "parameters": {
     "electron_energies": {
       "value": [
@@ -183,19 +183,6 @@
       "reported_uncertainty": null,
       "domain": "Single substitutional Si in monolayer graphene; nearest-neighbor C",
       "assumption": "Area per projected site of ideal 1.42 Å honeycomb"
-    },
-    "model_clock": {
-      "value": [
-        1,
-        5,
-        10
-      ],
-      "unit": "s",
-      "source": "atomfab_gym/environments/research_config.py",
-      "location": "compact actions",
-      "reported_uncertainty": null,
-      "domain": "Single substitutional Si in monolayer graphene; nearest-neighbor C",
-      "assumption": "Design choices spanning fractions of the 15.1 s experimental timescale"
     },
     "exclusive_channels": {
       "value": "exchange if exchange threshold exceeded but below knock-on; knock-on otherwise above knock-on threshold",

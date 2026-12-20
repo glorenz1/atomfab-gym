@@ -152,7 +152,7 @@ def test_registration_rejects_disagreement_and_shift():
 
 
 def test_registered_contrast_has_no_target_and_rejects_missing_support():
-    from atomfab_gym.agents.stem import registered_sites
+    from atomfab_gym.perception import registered_sites
 
     field = LAT.box[:2]
     y, x = np.indices((64, 64))

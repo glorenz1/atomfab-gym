@@ -19,7 +19,7 @@ def baseline(name, seed=0):
     rng = np.random.default_rng(seed)
 
     def policy(observation):
-        return public_action("custom", observation, observation["action_mask"], rng, name)
+        return public_action(observation, rng, name)
 
     return policy
 
@@ -49,7 +49,7 @@ class ExposureAgent:
 
     @staticmethod
     def _choices(obs):
-        action = public_action("custom", obs, obs["action_mask"], None, "greedy")
+        action = public_action(obs, None, "greedy")
         slot, direction, _ = decode_action(action)
         start = encode_action(slot, direction, 1)
         choices = start + np.flatnonzero(obs["action_mask"][start:start+3])
@@ -92,7 +92,7 @@ def ppo_settings():
 
 
 def train_ppo(env, *, steps=2048, seed=17, **kwargs):
-    """The CPU PPO starter with legal-action masking. All PPO settings are overridable."""
+    """Train masked PPO on CPU by default. Keyword arguments override the PPO settings."""
     from sb3_contrib import MaskablePPO
     model = MaskablePPO("MultiInputPolicy", env, seed=seed, **(ppo_settings() | kwargs))
     return model.learn(total_timesteps=steps)

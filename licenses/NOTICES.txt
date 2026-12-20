@@ -15,13 +15,3 @@ LAMMPS identifies GPL version 2 as its distribution license. Neither table
 header specifies a separate license. The upstream license is included as
 LAMMPS-LICENSE.txt.
 https://github.com/lammps/lammps/blob/stable_22Jul2025/README
-
-Putting Dune rate formulas
---------------------------
-Copyright 2024 The Putting Dune Authors. Licensed under Apache License 2.0.
-In atomfab_gym/simulation/putting_dune_adapter.py, map_rates adapts the
-upstream single-silicon rate models for batched NumPy evaluation in simulator
-coordinates. The Gaussian mixture uses parameters from the upstream test.
-The upstream license is included as Putting-Dune-LICENSE.txt.
-https://github.com/google/putting-dune/blob/5f07f70a84971ad8eb391dfdabd2290bb65fd210/putting_dune/graphene.py
-https://github.com/google/putting-dune/blob/5f07f70a84971ad8eb391dfdabd2290bb65fd210/putting_dune/graphene_test.py

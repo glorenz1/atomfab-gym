@@ -5,7 +5,6 @@ import numpy as np
 
 from atomfab_gym.evaluation.structural_analysis import analyze, sheet_translation
 from atomfab_gym.physics.atomic_motion import AtomicMotion, MotionConfig
-from atomfab_gym.physics.impact_motion import apply_recorded_impulse
 from atomfab_gym.physics.literature_rates import normal_flux
 from atomfab_gym.physics.probe import ElasticCollisions
 from .collision_response import AXIS, classify, endpoint, local_cache, next_hit, verify_product
@@ -51,12 +50,12 @@ class PreparedRecoil:
     def __init__(self, model, lattice, species, positions, beam_keV, min_angle_deg):
         if not 0 < min_angle_deg < 180 or lattice.pbc != (True, True, False):
             raise ValueError("Require a periodic slab and a scattering cutoff strictly between 0 and 180 degrees")
-        if model.potential == "gfn1-xtb":
-            from atomfab_gym.physics.tight_binding import enable_tight_binding
-            enable_tight_binding()
+        if not np.isfinite(beam_keV) or beam_keV <= 0:
+            raise ValueError("Beam energy must be positive")
+        self.beam_keV = beam_keV
         self.model, self.lattice = model, lattice
-        self.config = MotionConfig(potential=model.potential, beam_keV=beam_keV, dt_fs=model.dt_fs,
-                                   temperature_K=model.temperature_K, stride=1,
+        self.config = MotionConfig(potential=model.potential, dt_fs=model.dt_fs,
+                                   temperature_K=model.temperature_K,
                                    minimizer="compact_v1" if model.potential == "tersoff" else "reference")
         self.species = np.array(species, copy=True)
         if self.species.ndim != 1 or self.species.dtype.kind not in "iu" or not np.isin(self.species, [6, 14]).all() or 6 not in self.species:
@@ -113,11 +112,11 @@ class PreparedRecoil:
         x, v = frame["unwrapped"], frame["velocities"]
         x -= sheet_translation(self.lattice, x, self.positions, self.species)
         v -= np.average(v, axis=0, weights=engine.mass_u)
-        return (x, v), ElasticCollisions(self.config.beam_keV, AXIS, engine.mass_u, self.species, v)
+        return (x, v), ElasticCollisions(self.beam_keV, AXIS, engine.mass_u, self.species, v)
 
     def hazards(self, probe, focus):
         """Rows are thermal phases, columns are persistent nuclei. Units s⁻¹."""
-        if probe.min_angle_deg != self.min_angle_deg or any(probe.drift_A_s):
+        if probe.min_angle_deg != self.min_angle_deg:
             raise ValueError("Keep the prepared angle cutoff and a stationary probe")
         if np.shape(focus) != (3,) or not np.isfinite(focus).all():
             raise ValueError("Require a finite laboratory focus in Å")
@@ -207,10 +206,12 @@ class PreparedRecoil:
                 u, phi = scattering.sample_angles(rng, atom, self.xmin)
                 dv = scattering.impulse(atom, u, phi)
                 record.update(cm_x=float(u), cm_phi_rad=float(phi))
-            law = "controlled recoil" if record["prescribed"] else "screened elastic scattering"
-            hit = apply_recorded_impulse(engine, atom, dv, AXIS, law)
-            record.update(dv_A_fs=tuple(map(float, dv)), impulse_eV=hit["impulse_only_energy_eV"],
-                          energy_change_eV=hit["energy_eV"])
+            # Impulse energy excludes the cross term with the pre-impact momentum.
+            before = np.asarray(engine.state.momentum)[atom].copy()
+            work = engine.kick(atom, dv)
+            dp = np.asarray(engine.state.momentum)[atom] - before
+            record.update(dv_A_fs=tuple(map(float, dv)), impulse_eV=float(dp @ dp / (2 * engine.mass_u[atom])),
+                          energy_change_eV=work)
             post = engine.snapshot()
             energy = post["potential_eV"] + post["kinetic_eV"]
             hold = []

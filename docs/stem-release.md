@@ -1,4 +1,4 @@
-# AtomFab Gym 0.8.0 · STEM training protocol
+# AtomFab Gym 1.0.0 · STEM training protocol
 
 **Ready for RL research in simulation.** Use `atomfab_gym/STEM-v0` for control
 from detector counts. The protocol identifier is `stem-2026.1`. The learning
@@ -195,20 +195,18 @@ units have different meanings.
   it rebuilds the active channels for the rest of the exposure. Several
   moves, reversals and competing loss can occur before the next image.
   Endpoint probability differs from first-event probability.
-* [Electronic disagreement](electronic-reliability.md), [delayed capture](recoil-stabilization.md)
-  and [competing reconstructions](history/differential_calibration.md)
+* [Electronic disagreement, delayed capture and reconstruction](quantum_events.md#physical-limits)
   motivate retaining alternative outcomes. Each shared carbon has a single
   reaction budget. Its allocation and the interaction envelopes are model
   assumptions. Projected distortions use two shells from one relaxed PBE
   preparation. They provide no force or branch estimate. Exact preparation
-  studies remain in the [quantum libraries](history/quantum_events.md).
-* [Imaging](stem-raster.md), [parked feedback](stem-feedback.md),
-  [loss readout](stem-readout.md) and [timing](stem-timing.md) have
+  studies remain in the [quantum libraries](quantum_events.md).
+* [Imaging, parked feedback, loss readout and timing](stem.md#detector-studies) have
   separate checks. The 1.1 Å scan width, detector blur and effective
   manipulation profile describe different effects. Poisson counts and a
   projected lattice omit scan flyback, nonrigid strain, correlated
   electronics, contamination and explicit out-of-plane dynamics.
-* In the [motion study](stem-motion.md), registration improved 9 to 82
+* In the [motion study](stem.md#detector-studies), registration improved 9 to 82
   completions in 160 persistent-drift trials. Adding a half-dwell lead
   improved 82 to 95, but cut 62 to 30 after reversal. Extrapolation on 169
   archived endpoint proxies changed negative log score by +0.050 nats
@@ -275,23 +273,7 @@ sampling intervals. The whole-repeat case alone gave **0/64** completions.
 
 ### Computational cost
 
-Measured with the installed Python 3.11.5 base wheel on CPU, one thread
-per numerical library. Each mode includes 768 episodes across the three
-evaluation splits. Times are sums over separate workers. Simulator time
-includes reset and step. Reference inference is measured separately.
-Environment construction, policy creation, hashing, audit, I/O and gradient
-updates are excluded.
-
-| Workflow | Commands | Simulator s | Policy s | Simulator commands/s | With policy |
-|---|---:|---:|---:|---:|---:|
-| Raster | 5,084 | 164.65 | 27.99 | 30.9 | 26.4 |
-| Preview | 5,484 | 99.95 | 10.70 | 54.9 | 49.6 |
-
-At this command mix one million commands would take about 9.0 and 5.1
-single-worker simulator hours respectively. These are projections. Imaging
-frequency, controller compute and machine differences matter. Preview is
-useful for development. Its poorer results here argue for checking raster
-performance early.
+See [release measurements](validation.md) for raster and preview throughput. Raster resolution and the number of paid scans affect runtime. Check performance on the raster workflow early.
 
 ## Reproduce from the source distribution
 
@@ -313,7 +295,6 @@ done
 echo "$out"
 ```
 
-The release bundle includes the reference JSON and a comparison script.
 Each trajectory digest covers the sorted observation fields presented at
 each decision and the completed command records, including hidden events
 for offline comparison. Compare reports excluding only `timings`. Exact

@@ -15,7 +15,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 
-from atomfab_gym.agents.stem import locate_peaks, projected_shell
+from atomfab_gym.perception import locate_peaks, projected_shell
 
 
 ARCHIVES = {

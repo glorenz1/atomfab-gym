@@ -4,10 +4,8 @@ from functools import lru_cache
 import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import shortest_path
-from .dose_planner import exposure_cost
 from atomfab_gym.environments.actions import decode_action, silicon_sites
 from atomfab_gym.environments.lattice import assignment_cost
-from atomfab_gym.simulation.training_transitions import FABRICATION_RATES
 
 
 @lru_cache(maxsize=4)
@@ -32,19 +30,25 @@ def _public_distances(neighbor_bytes, protected_bytes, targets, entry_bytes):
     return costs
 
 
-def public_action(task, obs, mask, rng, controller):
+def exposure_cost(dose, damage, unintended):
+    """Public planner tradeoff in synthetic exposure units."""
+    return dose + .7 + 22 * damage + 2 * unintended
+
+
+def _dose_score(gain, alternatives, dose, intended, slip, damage):
+    expected = intended * gain + slip * (np.mean(alternatives) if alternatives else 0.)
+    return expected / exposure_cost(dose, damage, slip)
+
+
+def public_action(obs, rng, controller):
     """Benchmark baselines consume the same compact observation, public task law and mask."""
-    legal = np.flatnonzero(mask)
+    legal = np.flatnonzero(obs["action_mask"])
     if not len(legal):
         raise ValueError("No applicable beam actions")
     if controller == "random":
         return int(rng.choice(legal))
     if controller not in ("greedy", "dose_aware", "planner"):
         raise ValueError("Unknown controller")
-    distance_prior = False
-    if task != "custom":
-        from atomfab_gym.environments.tasks import PROFILES
-        distance_prior = task in PROFILES[:2]
     sites = np.asarray(silicon_sites(obs), dtype=int)
     targets = np.flatnonzero(obs["target_si"][0])
     neighbors = obs["neighbors"]
@@ -79,20 +83,8 @@ def public_action(task, obs, mask, rng, controller):
         if controller == "greedy":
             return progress, -dose, -action
         other = [v for d, v in neighbors_by_slot[si] if d != dest]
-        if distance_prior:
-            # First-hop approximation on the public, ideal 1.460601 Å honeycomb.
-            # At the commanded carbon its distance rate is 1/s.
-            off = 1 / (1 + 3 * (4 * 1.460601 / 1.42)**2)
-            total = 1 + 2 * off
-            expected = -np.expm1(-total*dose) * (progress + off*sum(other)) / total
-            return expected/dose, progress, -action
         level = dose - 1
-        if "site_rates" in obs:
-            intended, slip, damage, _ = obs["site_rates"][dest, level]
-        else:
-            law = FABRICATION_RATES  # v1 multi-Si task's published table
-            intended, slip, damage = law.exchange[level], law.unintended[level], law.damage[level]
-        expected = intended*progress + slip*(np.mean(other) if other else 0.)
-        return expected/exposure_cost(dose, damage, slip), progress, -action
+        intended, slip, damage, _ = obs["site_rates"][dest, level]
+        return _dose_score(progress, other, dose, intended, slip, damage), progress, -action
 
     return int(max(legal, key=score))

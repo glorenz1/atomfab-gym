@@ -17,8 +17,6 @@ from atomfab_gym.agents.reference import BASELINES, baseline
 from atomfab_gym.simulation.training_transitions import FABRICATION_RATES, SENSITIVE_RATES, STOCHASTIC
 
 
-# Keep the original hash domain so published experiment fingerprints remain comparable.
-_LEGACY_PLAN = "graphene-showcase-declaration-v1"
 _PLAN = "atomfab-evaluation-plan-v1"
 
 
@@ -49,18 +47,11 @@ class EvaluationPlan:
             object.__setattr__(self, "structure", replace(self.structure, initial=None))
 
     def document(self):
-        document = dict(format=_PLAN, **asdict(self))
-        if self.backend == "fast":
-            # Preserve the fingerprints and replay behavior of pre-MD plans.
-            document.pop("backend")
-        return document
+        return dict(format=_PLAN, **asdict(self))
 
     @property
     def digest(self):
         document = self.document()
-        if not self.manual:
-            document.pop("manual")
-            document["format"] = _LEGACY_PLAN
         data = json.dumps(document, sort_keys=True, separators=(",", ":"))
         return sha256(data.encode()).hexdigest()
 
@@ -70,7 +61,7 @@ class EvaluationPlan:
     @classmethod
     def load(cls, path):
         doc = json.loads(Path(path).read_text())
-        if doc.pop("format") not in (_PLAN, _LEGACY_PLAN):
+        if doc.pop("format") != _PLAN:
             raise ValueError("Unknown declaration format")
         digest = doc.pop("sha256")
         declaration = cls(StructureDesign(**doc.pop("structure")), RunSettings(**doc.pop("settings")), **doc)

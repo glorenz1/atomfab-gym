@@ -18,21 +18,38 @@ from atomfab_gym.evaluation.stem import evaluate_stem
 def test_dynamics_do_not_load_perception_or_controllers():
     subprocess.run([sys.executable, "-c", """
 import sys
-from atomfab_gym import STEMEnv, stem_config
+from atomfab_gym import FabricationEnv, StructureDesign, STEMEnv, stem_config
+with FabricationEnv(StructureDesign('example', 3, 3, (1, 3))) as env:
+    obs, _ = env.reset(seed=1)
+    env.step(env.action_space.sample(mask=obs["action_mask"]))
 with STEMEnv(**stem_config('pair')) as env:
     env.reset(seed=1)
     env.step(env.command(env.SCAN))
+    env.step(env.command(env.PULSE, xy_A=(2., 1.), dwell_s=.1))
 assert not {'atomfab_gym.agents.stem', 'atomfab_gym.physics.registration',
-            'atomfab_gym.perception', 'ase', 'jax', 'torch', 'tblite'}.intersection(sys.modules)
+            'atomfab_gym.perception', 'atomfab_gym.agents', 'atomfab_gym.simulation.stem_analysis',
+            'atomfab_gym.simulation.quantum_events', 'atomfab_gym.evaluation.structural_analysis',
+            'atomfab_gym.physics.atomic_motion', 'atomfab_gym.simulation.recoil',
+            'atomfab_gym.simulation.first_events',
+            'atomfab_gym.visualization', 'ase', 'jax', 'torch', 'tblite'}.intersection(sys.modules)
 """], check=True)
 
 
-def test_original_perception_imports_and_new_module_agree():
-    from atomfab_gym import perception
-    from atomfab_gym.agents import stem
-    for key in ("locate_peaks", "registered_sites", "projected_shell", "raster_scores",
-                "intact_deficit", "column_evidence"):
-        assert getattr(stem, key) is getattr(perception, key)
+def test_policy_cannot_change_a_drawing_or_cached_readout():
+    with STEMEnv(**stem_config("preserve")) as env:
+        before, _ = env.reset(seed=51)
+        expected = {key: before[key].copy() for key in ("target_si", "preserve_si", "protected")}
+        for key in expected:
+            before[key][:] = 1
+        after, *_ = env.step(STEMEnv.command(STEMEnv.SCAN))
+        for key, mask in expected.items():
+            np.testing.assert_array_equal(after[key], mask)
+        image = after["image"].copy()
+        after["image"].fill(0)
+        after["scan_frames"].fill(0)
+        stale, *_ = env.step(STEMEnv.command(STEMEnv.PULSE, (0., 0.), .1))
+        np.testing.assert_array_equal(stale["image"], image)
+        np.testing.assert_array_equal(stale["scan_frames"].sum(axis=0), image)
 
 
 @pytest.mark.parametrize("task", STEM_TASKS)

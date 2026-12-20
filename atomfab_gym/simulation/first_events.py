@@ -4,7 +4,6 @@ import json
 
 import numpy as np
 from scipy.special import factorial, gammainc, gammaincinv, gammainccinv
-from scipy.stats import poisson
 
 from .collision_response import next_hit
 
@@ -40,6 +39,8 @@ def _finite_race(shares, counts, mean, max_hits):
     This turns the binomial interleaving of two independent streams into
     convolution. Limit the order so double precision factorials stay finite.
     """
+    from scipy.stats import poisson
+
     if type(max_hits) is not int or not 1 <= max_hits <= 128:
         raise ValueError("Use a hit limit from 1 to 128")
     if np.ndim(mean) or not np.isfinite(mean) or mean < 0:
@@ -138,7 +139,7 @@ class MeasuredRates:
         self._records[focus_site] = (live_s, counts, damage, unresolved)
 
     def check(self, lattice, initial, keV, probe):
-        if ((lattice.nx, lattice.ny, initial) != self._sheet or any(probe.drift_A_s)
+        if ((lattice.nx, lattice.ny, initial) != self._sheet
                 or (keV, probe.current_pA, probe.fwhm_A, probe.convergence_mrad) != self._beam):
             raise ValueError("Unmeasured sheet, silicon sites or beam settings")
         branches = {(s, int(c)) for s in initial for c in lattice.neighbors[s] if c not in initial}

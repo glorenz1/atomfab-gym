@@ -1,40 +1,13 @@
-"""Spatial direct-beam model and moving-nucleus elastic collisions for the 3D task."""
+"""Spatial direct-beam model and moving-nucleus elastic collisions for irradiation."""
 from dataclasses import dataclass
 
 import numpy as np
 
-from .beam_model import (ELECTRON_REST_EV, ELEMENTARY_CHARGE_C, FINE_STRUCTURE,
+from .beam_model import (ELECTRON_REST_EV, incident_electrons, FINE_STRUCTURE,
                          LIGHT_SPEED_A_FS, U_REST_EV)
 
 HBAR_C_EV_A = 1973.269804
 BOHR_A = 0.52917721
-
-
-def beam_orientations(theta=(0,), phi=(0,), *, normal=(0, 0, 1), azimuth_zero=(1, 0, 0)):
-    """Map specimen-frame angles in degrees into lab axes. Normal points downstream.
-    
-    Azimuth zero is projected into the sheet plane. The reference Gym lattice uses
-    lab +z and +x. A different frame is for independently oriented probe calculations.
-    """
-    z = unit_axis(normal)
-    x = unit_axis(azimuth_zero)
-    x = x - (x @ z) * z
-    if np.linalg.norm(x) < 1e-12:
-        raise ValueError("Azimuth reference must have an in-plane component")
-    x /= np.linalg.norm(x)
-    y = np.cross(z, x)
-    tilts, azimuths = (np.atleast_1d(np.asarray(v, float)) for v in (theta, phi))
-    if any(v.ndim != 1 or not len(v) or not np.isfinite(v).all() for v in (tilts, azimuths)):
-        raise ValueError("Supply non-empty finite angle grids")
-    if np.any((tilts < 0) | (tilts >= 90)):
-        raise ValueError("The incident-side slab angle grid supports 0 <= theta < 90 degrees")
-    result = []
-    for t in np.deg2rad(tilts):
-        for p in np.deg2rad(azimuths % 360):
-            axis = tuple(map(float, np.sin(t)*(np.cos(p)*x + np.sin(p)*y) + np.cos(t)*z))
-            if axis not in result:
-                result.append(axis)
-    return tuple(result)
 
 
 def beam_coordinates(displacement, axis, box, pbc):
@@ -63,8 +36,6 @@ class ScanningProbe:
     dwell_s_per_unit: float = 0.001
     fwhm_A: float = 1.1
     convergence_mrad: float = 30.
-    drift_A_s: tuple = (0., 0., 0.)
-    slices: int = 4
     min_angle_deg: float = 75.
 
     def __post_init__(self):
@@ -74,11 +45,6 @@ class ScanningProbe:
             raise ValueError("Invalid current, dwell or probe width")
         if not 0 <= self.convergence_mrad < 1000 * np.pi / 2 or not 0 <= self.min_angle_deg <= 180:
             raise ValueError("Invalid convergence or scattering angle")
-        if not isinstance(self.slices, (int, np.integer)) or self.slices < 1:
-            raise ValueError("Expected a positive integer number of dwell slices")
-        if np.shape(self.drift_A_s) != (3,) or not np.isfinite(self.drift_A_s).all():
-            raise ValueError("Expected a finite lab-frame drift velocity in Å/s")
-        object.__setattr__(self, "drift_A_s", tuple(map(float, self.drift_A_s)))
 
     def flux(self, positions, focus, axis, box, pbc, loss_cross_sections):
         """Return local electrons/(Å² s) and primary-beam transmission at each nucleus."""
@@ -90,7 +56,7 @@ class ScanningProbe:
         upstream_count = np.searchsorted(depth[order], depth - 1e-8, side="left")
         opacity = np.r_[0., np.cumsum((density * loss_cross_sections)[order])]
         transmission = np.exp(-opacity[upstream_count])
-        return self.current_pA * 1e-12 / ELEMENTARY_CHARGE_C * density * transmission, transmission
+        return incident_electrons(self.current_pA, 1.) * density * transmission, transmission
 
 
 class ElasticCollisions:

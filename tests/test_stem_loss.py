@@ -6,7 +6,8 @@ import pytest
 from gymnasium.utils.env_checker import check_env
 
 from atomfab_gym import PulseMonitor, STEMEnv, STEMScenario, StructureDesign
-from atomfab_gym.agents.stem import column_evidence, image_controller
+from atomfab_gym.agents.stem import image_controller
+from atomfab_gym.perception import column_evidence
 from atomfab_gym.simulation import stem
 
 
@@ -160,11 +161,11 @@ def test_scope(monkeypatch):
 
 def test_bond_review_survives_a_midpoint_assignment_flip(monkeypatch):
     from types import SimpleNamespace
-    from atomfab_gym.agents import stem as control
+    from atomfab_gym import perception
 
     env = prepared("contracted")
     frame = SimpleNamespace(field_scale=1., sites=lambda image, field, xy, **kwargs: xy)
-    monkeypatch.setattr(control, "graphene_frame", lambda *args: frame)
+    monkeypatch.setattr(perception, "graphene_frame", lambda *args: frame)
     sequence(monkeypatch, (.0001, 2))
     a, b = env.step(SCAN)[0], env.step(SCAN)[0]
     # At identical physical support, shift just the localized center across
@@ -172,7 +173,7 @@ def test_bond_review_survives_a_midpoint_assignment_flip(monkeypatch):
     x, y = env.lattice.positions[[39, 40], :2]
     for mode, op in (("contrast", env.SCAN), ("bond", env.ABORT)):
         peaks = iter([[(x+y)/2 + sign*.01*(x-y)] for sign in (-1, 1)])
-        monkeypatch.setattr(control, "locate_peaks", lambda *args: np.asarray(next(peaks)))
+        monkeypatch.setattr(perception, "locate_peaks", lambda *args: np.asarray(next(peaks)))
         agent = image_controller(ONE, register="lattice", review=mode)
         assert agent(a)["operation"] == env.SCAN
         assert agent(b)["operation"] == op

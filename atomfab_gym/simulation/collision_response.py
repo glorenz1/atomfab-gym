@@ -3,8 +3,6 @@ from functools import lru_cache, partial
 from weakref import proxy
 
 import numpy as np
-from atomfab_gym.physics.units import FS, KB
-from atomfab_gym.evaluation.structural_analysis import analyze, changes, defect_atoms, sheet_translation
 
 AXIS = np.array([0.0, 0.0, 1.0])
 INVALID = "invalid or unstable structure"
@@ -16,14 +14,11 @@ def local_cache(method, size):
     return lru_cache(maxsize=size)(partial(method.__func__, proxy(method.__self__)))
 
 
-def temperature(velocities, masses):
-    v = velocities - np.average(velocities, axis=0, weights=masses)
-    return float(np.sum(masses[:, None] * (v * FS) ** 2) / ((3 * len(masses) - 3) * KB))
-
-
 def endpoint(
     lattice, species, initial, frame, registration_origin=None, *, audit_lab=False, basin_offsets=None
 ):
+    from atomfab_gym.evaluation.structural_analysis import analyze, changes, defect_atoms, sheet_translation
+
     start, before = initial
     x = frame["unwrapped"]
     shift = (
@@ -193,6 +188,8 @@ def can_verify_product(label):
 
 def verify_product(lat, z, positions, structure, hold, label, record, minimum):
     """Check the actual held product against relaxation with the same force provider."""
+    from atomfab_gym.evaluation.structural_analysis import sheet_translation
+
     evidence = hold_evidence(hold)
     record.update(classification=label, ejected_ids=tuple(evidence["ejecting_ids"]),
                   broken_bonds=tuple(map(tuple, evidence["persistent_unexpected_lost_bonds"])),

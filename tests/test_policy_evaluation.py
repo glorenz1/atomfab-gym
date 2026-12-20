@@ -5,13 +5,15 @@ import gymnasium as gym
 from gymnasium.utils.env_checker import check_env
 import numpy as np
 import pytest
+from scipy.optimize import linear_sum_assignment
+from scipy.sparse.csgraph import shortest_path
 
 from atomfab_gym import FabricationEnv, StructureDesign, RunSettings
 from atomfab_gym.environments.design import episode_target
 from atomfab_gym.agents.reference import BASELINES, ExposureAgent, baseline
 from atomfab_gym.evaluation.policy import EvaluationPlan, evaluate, export_report
 from atomfab_gym.visualization.report_html import report_html
-from atomfab_gym.environments.lattice import Lattice, match
+from atomfab_gym.environments.lattice import Lattice
 
 POINT = StructureDesign("Point", 2, 2, (3,))
 RING = StructureDesign("Hexagon", 5, 4, (22, 23, 37, 38, 39, 40), (2, 3), (16, 21))
@@ -50,8 +52,12 @@ def test_independent_custom_designs_and_checkpoint(design, tmp_path):
             assert m["exposure"] == sum(1 + f["action"] % 3 for f in row["frames"][1:])
             assert m["accuracy_pct"] == 100 * len(set(design.target) & set(row["final"])) / len(design.target)
             lat = Lattice(design.nx, design.ny)
-            hops = lat.graph([i for i in lat.ids if i not in design.protected])
-            assert m["final_distance"] == match(hops, row["final"], design.target)[0]
+            graph = lat.adj.copy()
+            graph[list(design.protected)] = False
+            graph[:, list(design.protected)] = False
+            hops = shortest_path(graph, directed=False, unweighted=True)
+            costs = hops[np.ix_(row["final"], design.target)]
+            assert m["final_distance"] == costs[linear_sum_assignment(costs)].sum()
             assert m["progress"] == (3-m["final_distance"])/3
             assert m["exposure_budget_pct"] == 100*m["exposure"]/settings.exposure
             assert m["distance_per_exposure"] == (3/m["exposure"] if m["exact_completion"] else None)
@@ -205,13 +211,14 @@ def test_near_capacity_pattern_and_padded_evaluation():
     assert report["summaries"]["policy"]["valid_episodes"] == 2
 
 
-def test_decision_coverage_and_replay_budgets(tmp_path):
+@pytest.mark.parametrize("backend", ["fast", "hybrid"])
+def test_decision_coverage_and_replay_budgets(tmp_path, backend):
     from atomfab_gym import decode_action, silicon_sites
     from atomfab_gym.agents.tabular_agent import Agent
     from atomfab_gym.evaluation.policy import state_coverage
 
-    plan = EvaluationPlan(RING, RunSettings(displacement=2, actions=6, exposure=7), episodes=10)
-    with FabricationEnv(RING, plan.settings) as env:
+    plan = EvaluationPlan(RING, RunSettings(displacement=2, actions=6, exposure=7), episodes=10, backend=backend)
+    with FabricationEnv(RING, plan.settings, backend=backend) as env:
         agent = Agent.train(env, steps=20, seed=9)
     agent.save(tmp_path / "q.json")
     restored = Agent.load(tmp_path / "q.json")
@@ -221,7 +228,7 @@ def test_decision_coverage_and_replay_budgets(tmp_path):
     assert summary["distinct_starts"] == len({tuple(row["initial"]) for row in episodes})
     assert summary["damage_rate"] == np.mean([row["metrics"]["damage_events"] > 0 for row in episodes])
     missing = total = 0
-    with FabricationEnv(RING, plan.settings) as env:
+    with FabricationEnv(RING, plan.settings, backend=backend) as env:
         for row, other in zip(episodes, report["runs"]["restored"], strict=True):
             assert row["frames"] == other["frames"]
             obs, _ = env.reset(seed=row["episode_seed"])
@@ -234,6 +241,8 @@ def test_decision_coverage_and_replay_budgets(tmp_path):
                     assert frame["action"] == np.flatnonzero(obs["action_mask"])[0]
                 assert decode_action(frame["action"]) == (frame["slot"], frame["neighbor"], frame["requested_exposure"])
                 obs, _, _, _, info = env.step(frame["action"])
+                if backend == "hybrid":
+                    assert frame["relaxation_fs"] == (1.0 if frame["landing"] is not None else 0.)
                 assert frame["origin"] == previous["sites_by_slot"][frame["slot"]]
                 assert frame["requested_site"] == info["requested_site"]
                 assert frame["landing"] == info["actual_site"]

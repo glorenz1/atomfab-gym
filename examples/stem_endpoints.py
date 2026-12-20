@@ -1,6 +1,6 @@
 """Check predicted displacements and parity on recorded single-Si fields.
 
-See docs/stem-endpoints.md for the conditioning, units and failure modes.
+Use the uncropped frames described in docs/stem.md and a 1.42 Å lattice.
 Neither drift convention nor the inferred endpoints are ground truth.
 """
 import argparse

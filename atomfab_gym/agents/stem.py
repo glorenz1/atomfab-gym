@@ -5,24 +5,15 @@ from scipy.spatial.distance import cdist
 
 from atomfab_gym.environments.lattice import Lattice, matching_distance
 from atomfab_gym.environments.stem import STEMEnv
-from atomfab_gym.perception import (
-    align_rasters, column_evidence, graphene_frame, intact_deficit, locate_peaks,
-    projected_shell, raster_motion, raster_scores, registered_sites,
-)
+from atomfab_gym import perception
 from atomfab_gym.physics.geometry import rotation
 from atomfab_gym.simulation.stem import OPEN
-
-# Keep the original detector helper imports available to existing studies.
-__all__ = [
-    "image_controller", "column_evidence", "intact_deficit", "locate_peaks",
-    "projected_shell", "raster_scores", "registered_sites",
-]
 
 
 def _reference_offset(image, frame, field, drawing, reference_si):
     """Resolve a lattice translation using an independently identified Si motif."""
     center, scale = field/2, frame.field_scale
-    peak = locate_peaks(image, field*scale, 1)
+    peak = perception.locate_peaks(image, field*scale, 1)
     if not len(peak):
         return None
     # A merged peak can lie between sites. Try each possible correspondence
@@ -34,7 +25,7 @@ def _reference_offset(image, frame, field, drawing, reference_si):
         xy = frame.sites(image, field, drawing, offset_hint_A=proposal)
         if xy is None:
             continue
-        ids = registered_sites(image, field*scale, xy*scale, len(reference_si))
+        ids = perception.registered_sites(image, field*scale, xy*scale, len(reference_si))
         if ids is not None and tuple(ids) == reference_si:
             solutions.append(xy)
     if not solutions or any(not np.allclose(solutions[0], xy) for xy in solutions[1:]):
@@ -142,21 +133,21 @@ def image_controller(design, *, dwell_s=3., register=True, anchor_A=None, review
         image = obs["image"]
         frames = obs.get("scan_frames", image)
         if tracking:
-            travel = raster_motion(frames, lat.box[:2])
+            travel = perception.raster_motion(frames, lat.box[:2])
             if travel is None:
                 return abort
             # Interpolation can undershoot zero. Only the review images
             # are clipped, leaving the actual observation and dose intact.
-            frames = np.maximum(0., align_rasters(frames, lat.box[:2], travel))
+            frames = np.maximum(0., perception.align_rasters(frames, lat.box[:2], travel))
             image = frames.sum(axis=0)
         mapped, scale = reference, 1.
         if register in ("lattice", "sites"):
-            frame = graphene_frame(image, lat.box[:2])
+            frame = perception.graphene_frame(image, lat.box[:2])
             if frame is None:
                 return abort if tracking or (reference_si is not None and hint is None) else scan
             scale = frame.field_scale
         if register != "sites":
-            points = locate_peaks(obs["image"], lat.box[:2]*scale, design.dopant_count)/scale
+            points = perception.locate_peaks(obs["image"], lat.box[:2]*scale, design.dopant_count)/scale
             if len(points) != design.dopant_count:
                 return scan
         if register in ("lattice", "sites"):
@@ -197,7 +188,7 @@ def image_controller(design, *, dwell_s=3., register=True, anchor_A=None, review
                 velocity = displacement/scan_duration_s
                 gap = 0.
         if register == "sites":
-            sites = registered_sites(image, lat.box[:2]*scale, mapped*scale, design.dopant_count)
+            sites = perception.registered_sites(image, lat.box[:2]*scale, mapped*scale, design.dopant_count)
             if sites is None:
                 return scan
         else:
@@ -208,19 +199,19 @@ def image_controller(design, *, dwell_s=3., register=True, anchor_A=None, review
         if reference_si is not None and not tracking:
             hint = (mapped[0]-center) @ rotation(frame.angle_deg)*scale - (reference[0]-center)
         if review == "raster":
-            scores = raster_scores(frames, lat, mapped*scale,
+            scores = perception.raster_scores(frames, lat, mapped*scale,
                                    sites, lat.box[:2]*scale, fwhm_A=fwhm_A)
             if scores is None:
                 return scan
             warnings = {"change"} if scores["forward"] >= raster_limit else set()
         elif review == "intact":
-            score = intact_deficit(image, lat, mapped*scale, sites,
+            score = perception.intact_deficit(image, lat, mapped*scale, sites,
                                    lat.box[:2]*scale, fwhm_A=fwhm_A)
             if score is None:
                 return scan
             warnings = {"deficit"} if score >= .5 else set()
         elif review:
-            scores = column_evidence(obs["image"], lat, mapped*scale, points*scale,
+            scores = perception.column_evidence(obs["image"], lat, mapped*scale, points*scale,
                                      lat.box[:2]*scale, fwhm_A=fwhm_A if use_signal else None)
             if not scores:
                 return scan

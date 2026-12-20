@@ -1,4 +1,6 @@
-# Evaluating fabrication policies
+# Evaluating site-based fabrication policies
+
+For `STEM-v0`, use [the observation-only evaluator](stem-release.md#compare-a-policy) and its fixed panels. The protocol below uses `Fabrication-v0` and custom site designs.
 
 A sheet has `4 × nx × ny` sites numbered from zero, with `nx ≥ 2` and `ny ≥ 1` to give each site three distinct neighbors. Select one or more target sites and leave editable carbon for exchange. Target sites may be disconnected. Manual starts must contain the same silicon count in each connected editable region as the target. The specified action and exposure budgets must admit a construction route.
 
@@ -6,7 +8,7 @@ The designer previews starts using legal reverse exchanges from the target. Each
 
 ## Compare policies on paired trials
 
-For hybrid JAX MD, use `backend="hybrid"` in both `FabricationEnv` and `EvaluationPlan` with a sheet of at least 3 × 2 cells. The plan fingerprint includes the hybrid backend. All controllers and checkpoint replays run the same MD checks. Each action frame reports `relaxation_fs`, the integration time for an accepted swap. The offline viewer shows site assignments at action boundaries. Plans that omit the backend retain their original fast simulation and fingerprints, as in this example.
+For hybrid JAX MD evaluation, set `backend="hybrid"` in both `FabricationEnv` and `EvaluationPlan` with a sheet of at least 3 × 2 cells. All controllers and checkpoint replays run the same MD checks. Each action frame reports `relaxation_fs`, the integration time for an accepted swap. The offline viewer shows site assignments at action boundaries. The example below uses the default fast backend. Version 1.0.0 includes the backend and manual-start flag in every plan fingerprint. Regenerate saved plans and reports when upgrading.
 
 ```python
 from pathlib import Path
@@ -33,7 +35,7 @@ The `runs` and `summaries` dictionaries use `"policy"` for the primary controlle
 
 ### State coverage and replay
 
-From version 0.6.3, each frame records `sites_by_slot` in persistent Si order and the remaining action and exposure budgets. Action frames separate the request (slot, origin, neighbor, requested site and units) from the focus, landing site, event and delivered units. Use the offline slider to compare a request with its realization. A missing landing means no recorded exchange.
+Each frame records `sites_by_slot` in persistent Si order and the remaining action and exposure budgets. Action frames separate the request (slot, origin, neighbor, requested site and units) from the focus, landing site, event and delivered units. Use the offline slider to compare a request with its realization. A missing landing means no recorded exchange.
 
 For a fixed drawing, collect the distinct decision states during fitting. This example leaves the objective unchanged.
 
@@ -52,7 +54,7 @@ runs = evaluate(plan, agent, seed=845319)["runs"]["policy"]
 print(state_coverage(runs, seen))
 ```
 
-Every pre-action frame counts once, including repeated visits. The terminal frame contributes no decision. The unseen fraction is undefined with zero decisions. This fraction gives the first-legal fallback frequency for the tabular starter. A learned exposure controller pools configurations by site class, so it can select a learned exposure on a new configuration. A coverage statistic alone says nothing about the quality of that choice.
+Every pre-action frame counts once, including repeated visits. The terminal frame contributes no decision. The unseen fraction is undefined with zero decisions. This fraction gives the first-legal fallback frequency for the tabular Q-learning agent. A learned exposure controller pools configurations by site class, so it can select a learned exposure on a new configuration. A coverage statistic alone says nothing about the quality of that choice.
 
 Summaries count `distinct_starts` over all declared episodes. Account for initial distance, silicon count, geometry, budgets and site rates when comparing results across targets.
 
@@ -90,88 +92,6 @@ Callbacks run as trusted Python in the same process. The input contract cannot i
 * **Damage.** The lower bound in `damage_rate_bounds` is the fraction of all attempts with at least one confirmed damage event. The upper bound, `damage_or_invalid_rate`, also counts invalid trials with unknown damage. These are missing-outcome bounds, distinct from statistical confidence intervals. `damage_rate` is null if damage is unresolved. `valid_damage_rate`, mean damage count, accuracy, progress and final distance condition on valid trials. A valid budget exhaustion counts even if the build failed.
 * **Paired comparisons.** Accuracy uses valid pairs. Exposure and action savings require both controllers to complete the same trial. Inspect `paired_completed_episodes` alongside completion rates. An invalid trial suppresses the damage comparison. Positive differences mean higher accuracy or lower cost or damage. A zero reference mean makes the relative improvement undefined.
 
-**Comparing versions.** Reports through 0.7.0 averaged cost, time and damage over valid attempts and counted unfinished valid pairs when computing savings. In 0.7.1, `valid_damage_rate` corresponds to the previous `damage_rate`. The original `distance_per_action` and `distance_per_exposure` still condition on completion. Look for `damage_rate_bounds` to identify the revised summaries, including in reports without package metadata. The viewer preserves historical values. Re-evaluate old checkpoints under the same version before comparing savings.
-
 Every trial keeps its last observation and stop reason. The reported standard deviations are population standard deviations.
 
-The fast model samples substitutional exchanges and damage from synthetic rates on a fixed lattice. Adjacent sites indicate geometric neighbors. Experimental bonding, stability, kinetic feasibility and physical timing require independent evidence. The optional atomistic backends have their own domain restrictions. [Scientific backends](scientific-backends.md)
-
-## Compare single irradiations
-
-The optional physics extra enables repeated continuous commands on a prepared specimen.
-Starting with version 0.6.1, freeze both the initial coordinates and thermal velocities
-before varying the scattering seed. Supply the original configuration to
-`prepare_impact` again to study a different temperature or relaxation protocol.
-
-```python
-from atomfab_gym.environments.research import FabricationConfig, FabricationGoal, RelativeBeam
-from atomfab_gym.evaluation.beam_experiment import BeamSetting, prepare_impact, run_beam_scan
-from atomfab_gym.physics.atomic_motion import MotionConfig
-
-goal = FabricationGoal(si_sites=(4,))
-config = FabricationConfig(mode="impact_motion", relative_beam=RelativeBeam(),
-                           motion=MotionConfig(temperature_K=300.))
-fixed = prepare_impact(config, seed=42, goals=goal)
-points = run_beam_scan(fixed, [BeamSetting((0., 0.), .004), BeamSetting((.5, 0.), .004)],
-                       pair=(5, 4), goals=goal, realizations=4, seed=123)
-for point in points:
-    print(point["exchange"], point["damage"], point["progress"])
-```
-
-The pair contains persistent Si and bonded carbon IDs. The carbon anchors the lab-plane
-offset in Å. Dwell is in seconds. Each point reuses the same list of distinct trial
-seeds. Resetting from the original configuration instead resamples preparation, including
-thermal velocities. Scans require observable impact MD and at least two hold steps.
-
-`exchange`, `unintended` (another verified pair), `unchanged` (no endpoint change
-apart from reversible displacement), `toward` and `damage` report events,
-classified and unknown counts, pointwise Wilson intervals and sample bounds.
-Damage uses persistent hold evidence and can remain observable after loss of
-site registration. Pair outcomes require a stable, verified, intact endpoint.
-Trial status distinguishes unsupported commands, unstable integration and
-unresolved pairs. Unknown outcomes are excluded from each corresponding estimate.
-
-`progress` measures initial minus final matching hops for one silicon-site goal.
-`toward` requires positive progress. Pass reset info as `initial_info` to
-`pair_exposure` for this metric on a single such goal. Progress, delivered
-`dwell_s` and nominal `incident_electrons` include sample size, mean and
-standard error (when at least two observations are available).
-These are model estimates conditional on the preparation and verification window.
-
-### Verify a recorded recoil response
-
-Version 0.6.2 includes the initial coordinates, velocities and impulse for one
-48-atom, selected 60 keV scattering history (preparation 6102). The input file
-`selected_recoil_48.json` records the source filename, response identifier and
-SHA-256 of the historical trajectory. It supplies no product coordinates. Use
-the optional `reactive` extra for GFN1-xTB. The two empirical force providers
-only need `physics`.
-
-```python
-from atomfab_gym.environments.research import AtomicFabricationEnv
-from atomfab_gym.evaluation.beam_experiment import pair_exposure
-from atomfab_gym.evaluation.recoil_library import reference_recoil
-
-cfg, goal, action = reference_recoil("gfn1-xtb")  # or "tersoff", "erhart-albe"
-with AtomicFabricationEnv(cfg, goal) as env:
-    _, initial = env.reset(seed=0)
-    info = env.step(action)[-1]
-    outcome = pair_exposure(info, (31, 32), initial_info=initial)
-    print(outcome["model"], outcome["exchange"], outcome["persistent_damage"])
-```
-
-Use `control=True` to integrate the same preparation with zero impulse. In
-this diagnostic the direction is the transferred momentum direction. The
-incident electron in the original sampling experiment traveled along +z.
-The imposed impulse alone corresponds to 11.2211 eV for a stationary nucleus.
-Its kinetic work on the moving carbon is 14.5602 eV. Specifying the work as
-the stationary recoil energy would change the impulse.
-
-The trajectory is integrated for 144 fs and checked over a 16 fs force-off
-hold at 1 fs per step. The providers see identical starting data without
-a new minimization. This isolates their response to one microstate, which
-need not be equilibrated for another potential. This conditional test cannot
-estimate a probability per electron or dwell. The model and structural
-classifications are available as `model` and `structural_types` on
-`pair_exposure`. A prescribed impulse has no requested dwell, delivered
-beam time or incident electron count.
+The fast model samples substitutional exchanges and damage from synthetic rates on a fixed lattice. Adjacent sites indicate geometric neighbors. Experimental bonding, stability, kinetic feasibility and physical timing require independent evidence. See [Irradiation-v0](transition_rates.md) for physical first-event studies.

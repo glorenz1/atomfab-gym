@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from atomfab_gym import STEMEnv, STEMScenario, StructureDesign
-from atomfab_gym.agents.stem import image_controller, locate_peaks
+from atomfab_gym.agents.stem import image_controller
+from atomfab_gym.perception import locate_peaks
 from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.literature_rates import event_sections, site_hazards
 from atomfab_gym.physics.microscope import ADFCamera
@@ -265,7 +266,7 @@ def test_latency_exposure_and_stale_frame_interlock(monkeypatch):
 
 @pytest.mark.parametrize("n", [3, 4])
 def test_blind_projected_symmetry_after_rotation(n):
-    from atomfab_gym.agents.stem import projected_shell
+    from atomfab_gym.perception import projected_shell
     y, x = (np.indices((160, 160))+.5)*.05 - 4.
     image = 6*np.exp(-(x**2+y**2)/.1)
     angles = .325 + np.arange(n)*2*np.pi/n

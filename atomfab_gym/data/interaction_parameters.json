@@ -1,11 +1,11 @@
 {
-  "version": "hybrid_interacting_si_v1",
-  "domain": "Intact threefold substitutional graphene, 1\u20133 Si, 55\u201360 keV, carbon-12 local phonon model at 300 K, normal incidence. No post-vacancy irradiation.",
+  "version": "stem-2026.1",
+  "domain": "Sensitivity factors for the intact Si configurations in STEM-v0. Fixed normal incidence.",
   "reference": "https://doi.org/10.1021/acs.nanolett.8b02406",
   "aggregate_evidence": "https://doi.org/10.1002/smll.201801771",
-  "branching": "One exchange budget per carbon, equal allocation among bonded Si. One knock-on channel per carbon.",
+  "branching": "One exchange budget and one knock-on channel per carbon. STEMScenario specifies the shared-carbon branch.",
   "normalization": "Rescale the two proposed cross sections together only when their sum exceeds the isolated total cross section above the lower threshold. Effective factors are energy dependent.",
-  "uncertainty": "Sensitivity scenarios; no inferred parameter distribution or confidence intervals.",
+  "uncertainty": "Scenario weights are assumptions. No experimental distribution is inferred.",
   "rows": [
     {
       "scenario": "favorable",

@@ -25,7 +25,7 @@ EFFECTIVE_FWHM_A = math.sqrt(8*math.log(2)*GRAPHENE_AREA_PER_ATOM_A2/(2*math.pi*
 # Susi et al., Table I, arXiv:1407.4274. Sum all three neighboring exposures
 # in 10^8 electrons/Å², with or without capping individual fractions at one.
 # Tripathi et al., Fig. 5, arXiv:1712.08755. Grouped first-hit timing estimate
-# under the single-target convention. See docs/history/differential_calibration.md.
+# under the single-target convention. See docs/transition_rates.md.
 EXCHANGE_60_BARN = {
     "scan_capped": 38 / 289.44373,
     "scan_raw": 38 / 327.17213,
@@ -123,3 +123,46 @@ def site_hazards(probe, positions, focus, box, pbc, keV, distribution="phonon"):
     """Nearest Si-neighbor carbon channels only, per second. Normal incident monolayer."""
     flux = normal_flux(probe, positions, focus, box, pbc)
     return flux[:,None] * event_sections(keV,variance=velocity_variance(distribution))
+
+
+# Pristine carbon benchmark, Susi et al., Nat. Commun. 7, 13040 (2016).
+THRESHOLD_EV = 21.14
+VARIANCE_M2_S2 = 3.17e5
+
+
+@lru_cache(maxsize=32)
+def pristine_section(keV):
+    """Å² per 12C atom, normal incidence, room-temperature phonon distribution."""
+    if not 55 <= keV <= 100:
+        raise ValueError("Pristine-carbon calculation documented over 55–100 keV")
+    return cross_section(keV, THRESHOLD_EV, variance=VARIANCE_M2_S2)
+
+
+# STEM interaction sensitivity factors, applied before shared-carbon allocation.
+@lru_cache(maxsize=1)
+def _factors():
+    registry = json.loads(files("atomfab_gym.data").joinpath("interaction_parameters.json").read_text())
+    return {(r["scenario"], r["category"]): (r["exchange_factor"], r["damage_factor"])
+            for r in registry["rows"]}
+
+
+def category(distances, mask):
+    """Si pair hop distances and the subset bonded to one carbon."""
+    if len(distances) == 3 and distances.max() <= 3:
+        return "compact_three"
+    pair = distances[mask]
+    if np.count_nonzero(mask) > 1:
+        return "shared"
+    if np.any(pair == 1):
+        return "adjacent"
+    if np.any(pair == 2):  # Another carbon in the ring can be shared.
+        return "shared"
+    return "nearby" if np.any((pair > 0) & (pair <= 4)) else "isolated"
+
+
+def scenario_channels(original, scenario, kind):
+    """Apply the uncalibrated sensitivity grid once per carbon, before owner allocation."""
+    weighted = original * _factors()[scenario, kind]
+    if weighted.sum() > original.sum():
+        weighted *= original.sum()/weighted.sum()
+    return weighted

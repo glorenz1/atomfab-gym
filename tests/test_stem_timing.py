@@ -162,7 +162,7 @@ def test_no_extra_clock_after_loss_and_no_partial_images_on_censoring(monkeypatc
 
 
 def test_raster_score_parity_and_gain_invariance():
-    from atomfab_gym.agents.stem import raster_scores, intact_deficit
+    from atomfab_gym.perception import raster_scores, intact_deficit
     from examples.stem_raster import instrument
 
     env, _ = instrument("pair", "bin8")
@@ -187,17 +187,18 @@ def test_raster_score_parity_and_gain_invariance():
 
 
 def test_raster_warning_requires_separate_scans(monkeypatch):
-    from atomfab_gym.agents import stem
+    from atomfab_gym import perception
+    from atomfab_gym.agents.stem import image_controller
     from examples.stem_raster import instrument
 
     env, _ = instrument("pair", "bin8")
     design = replace(env.design, initial=None)
     with pytest.raises(ValueError):
-        stem.image_controller(design, register="lattice", review="raster")
+        image_controller(design, register="lattice", review="raster")
     with pytest.raises(ValueError):
-        stem.image_controller(design, register="sites", review="raster", raster_limit=0)
-    policy = stem.image_controller(design, register="sites", review="raster", fwhm_A=1.42)
-    monkeypatch.setattr(stem, "raster_scores", lambda *a, **kw: {"forward": 4.1})
+        image_controller(design, register="sites", review="raster", raster_limit=0)
+    policy = image_controller(design, register="sites", review="raster", fwhm_A=1.42)
+    monkeypatch.setattr(perception, "raster_scores", lambda *a, **kw: {"forward": 4.1})
     obs, _ = env.reset(seed=2833)
     obs, *_ = env.step(policy(obs))
     assert policy(obs)["operation"] == env.SCAN

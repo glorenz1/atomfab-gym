@@ -356,7 +356,7 @@ class EventLibrary:
     def hazards(self, probe, focus):
         """Per-phase, nucleus and cell collision rates in s⁻¹ before thinning."""
         s = self.study
-        if probe.min_angle_deg != s.protocol["min_angle_deg"] or any(probe.drift_A_s):
+        if probe.min_angle_deg != s.protocol["min_angle_deg"]:
             raise ValueError("Keep the archived cutoff and a stationary probe")
         if np.shape(focus) != (3,) or not np.isfinite(focus).all():
             raise ValueError("Supply a finite laboratory focus in Å")

@@ -1,4 +1,6 @@
-# Public Gymnasium API
+# Fabrication-v0 · site-based control
+
+For image-based control with drift and paid imaging, use the [STEM-v0 training guide](stem-release.md). The site masks, synthetic exposures and reward callback on this page apply to `FabricationEnv`.
 
 Install with `python -m pip install .` and import `atomfab_gym`. The registered ID `atomfab_gym/Fabrication-v0` accepts the same keywords as the Python constructor.
 
@@ -27,7 +29,7 @@ The context manager calls `close()`. Rendering returns text in `ansi` mode, an H
 
 ## Hybrid JAX MD
 
-Install `.[notebook,physics]` for hybrid JAX MD. Choosing `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
+Install `.[physics]` for the Python API or `.[notebook,physics]` for the [interactive example](../notebooks/interactive_fabrication.ipynb). Choosing `backend="hybrid"` requires `nx >= 3` and `ny >= 2` so periodic images stay beyond the Tersoff cutoff. The default `backend="fast"` remains available for fixed-site experiments.
 
 ```python
 from atomfab_gym.evaluation.policy import EvaluationPlan
@@ -48,7 +50,7 @@ The hybrid observation adds `positions` (Å), `velocities` (Å/fs) and `forces` 
 
 `StructureDesign(name, nx, ny, target, protected=(), sensitive=(), initial=None)` uses integer site IDs on a rectangular honeycomb cell. Choose `nx >= 2`, `ny >= 1` and distinct sites within each list. Each site has three neighbors. The number of target sites sets `design.dopant_count`. Leave at least one editable carbon. Protected sites cannot be sensitive, initial Si or target Si. Sensitive sites remain editable. Use `design.save(path)` and `StructureDesign.load(path)` for JSON interchange with the [editor](../notebooks/interactive_fabrication.ipynb).
 
-`RunSettings(displacement=2, actions=24, exposure=40, scenario="fabrication")` sets positive integer limits and the ordinary-site rate table. Choose `"fabrication"` or `"stochastic"`. Sensitive sites always use the separate [sensitive table](scientific-backends.md#versioned-benchmark-layouts).
+`RunSettings(displacement=2, actions=24, exposure=40, scenario="fabrication")` sets positive integer limits and the ordinary-site rate table. Choose `"fabrication"` or `"stochastic"`. Sensitive sites always use the [sensitive probabilities](#synthetic-probabilities).
 
 - One design gives a fixed target. Each reset samples a new start at the requested minimum matching distance. Calling `reset(seed=s)` twice reproduces the start and scenario. Subsequent unseeded resets advance the stream.
 - For an explicit start supply `initial` and set `manual=True`. Every editable component must conserve its Si count. A nontrivial collision-free exchange route must fit both budgets. The actual distance comes from the chosen start. The settings still require a valid displacement within both budgets.
@@ -69,6 +71,16 @@ with FabricationEnv(design, settings, targets=sample_target, si_slots=3) as env:
 ```
 
 Reachability uses an editable graph and indistinguishable Si assignments. Random generation uses bounded, backtracking reverse exchanges and samples nonuniformly. A search-limit error is inconclusive. Graph feasibility cannot establish kinetic feasibility or stability under irradiation.
+
+### Synthetic probabilities
+
+Each row of the [training tables](../atomfab_gym/simulation/training_transitions.py) describes three exposure levels, in order. The remaining probability is a miss. A sensitive focus overrides the ordinary table.
+
+| Focus and scenario | Intended exchange | Unintended exchange | Damage |
+|---|---|---|---|
+| Ordinary, `fabrication` | .38 / .80 / .92 | .17 / .085 / .035 | .008 / .016 / .035 |
+| Ordinary, `stochastic` | .55 / .70 / .80 | 0 / 0 / 0 | .01 / .025 / .06 |
+| Sensitive, either scenario | .22 / .47 / .52 | .19 / .12 / .05 | .23 / .32 / .42 |
 
 ## Complete beam commands
 
@@ -189,4 +201,4 @@ with FabricationEnv(design, settings) as env:
 policy = ppo_policy(model)
 ```
 
-For continuous beam control, see [beam physics](../notebooks/beam_physics.ipynb). Its policy selects an atom ID, a two-dimensional offset in Å and a physical dwell in seconds under fixed normal incidence.
+For continuous beam control use [STEM-v0](stem-release.md). Its policy selects instrument coordinates in Å and pulse duration in seconds from detector observations.

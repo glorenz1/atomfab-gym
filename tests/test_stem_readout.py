@@ -113,7 +113,7 @@ def test_reference_resolves_alias_without_tracking_the_moving_atom():
 
 
 def test_deficit_separates_two_frozen_limits_and_rejects_unscorable_images():
-    from atomfab_gym.agents.stem import intact_deficit
+    from atomfab_gym.perception import intact_deficit
     with pair_scan() as env:
         env.reset(seed=77)
         lat, model = env.lattice, env._response
@@ -130,14 +130,15 @@ def test_deficit_separates_two_frozen_limits_and_rejects_unscorable_images():
 
 
 def test_suspect_frame_requires_another_paid_observation(monkeypatch):
-    from atomfab_gym.agents import stem
+    from atomfab_gym import perception
+    from atomfab_gym.agents.stem import image_controller
     with pair_scan() as env:
         obs, _ = env.reset(seed=789)
-        policy = stem.image_controller(replace(env.design, initial=None), register="sites",
+        policy = image_controller(replace(env.design, initial=None), register="sites",
                                        reference_si=(179, 181), review="intact", fwhm_A=1.42)
         obs, *_ = env.step(policy(obs))
         obs.update(image=observed(env, (179, 181)))
-        monkeypatch.setattr(stem, "intact_deficit", lambda *args, **kw: .65)
+        monkeypatch.setattr(perception, "intact_deficit", lambda *args, **kw: .65)
         assert policy(obs)["operation"] == env.SCAN
         assert policy(obs)["operation"] == env.SCAN
         newer, *_, info = env.step(env.command(env.SCAN))

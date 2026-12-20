@@ -35,7 +35,7 @@ def test_units_identity_force_gradient_and_kick():
 
 
 def test_nve_energy_neighbors_unwrapped_and_restart(tmp_path):
-    e = specimen(stride=1, dt_fs=0.25)
+    e = specimen(dt_fs=0.25)
     e.kick(2, [0.0, 0.0, 0.025])
     z = e.species.copy()
     frames = [e.snapshot(), *e.advance(160)]
@@ -71,24 +71,11 @@ def test_open_height_and_continuous_periodic_image():
     np.testing.assert_allclose(e.model.checked(x)[1], e.model.checked(x + l.box * [1, 1, 0])[1], atol=1e-9)
 
 
-def test_restraint_gradient_updates_neighbors_without_moving_coordinates_directly(tmp_path):
-    from atomfab_gym.physics.atomic_motion import restraint
-    import jax
-    import jax.numpy as jnp
 
-    e = specimen(stride=1)
-    x = np.asarray(e.state.position)
-    pair = np.array([5, 6])
-    centers = x[pair] + np.array([0.3, 0.05, -0.2])
-    gradient = jax.grad(restraint)(jnp.asarray(x), pair, centers, 40.0, e.box)
-    changed = np.flatnonzero(np.linalg.norm(gradient, axis=1) > 0)
-    np.testing.assert_array_equal(changed, pair)
-    np.testing.assert_allclose(-gradient[pair], 40 * (centers - x[pair]), atol=1e-12)
-    old_reference = np.asarray(e.neighbors.reference)
-    schedule = np.broadcast_to(centers, (41, 2, 3))
-    e.advance(40, pair=pair, centers=schedule, springs=np.full(41, 40.0))
-    assert np.max(abs(np.asarray(e.neighbors.reference) - old_reference)) > 0.1
-    np.testing.assert_allclose(e.model.checked(e.snapshot()["positions"])[1], e.physical_force, atol=1e-9)
-    e.save(tmp_path / "active.npz")
-    with pytest.raises(ValueError, match="guidance removed"):
-        AtomicMotion.load(tmp_path / "active.npz")
+
+def test_optional_electronic_dependency_has_actionable_error(monkeypatch):
+    import sys
+    from atomfab_gym.physics.tight_binding import TightBinding
+    monkeypatch.setitem(sys.modules, "tblite.ase", None)
+    with pytest.raises(ImportError, match="reactive"):
+        TightBinding([6], [10.,10.,30.], pbc=(True, True, False))

@@ -38,8 +38,6 @@ def plot_configurations(lattice, design, initial, *, atom_at_site=None):
 
 def display_comparison(summaries):
     """Format the evaluator's existing summaries, including undefined efficiencies."""
-    if any("damage_rate_bounds" not in s for s in summaries.values()):
-        display(HTML("<p>Historical reports exclude invalid trials from damage, cost and time averages.</p>"))
     columns = "".join(f"<th>{escape(name)}</th>" for name in summaries)
     rows = []
     for label, key, scale in (
@@ -66,8 +64,6 @@ def display_comparison(summaries):
         ("Simulator (ms)", "simulator_s", 1000),
         ("Total computation (ms)", "episode_s", 1000),
     ):
-        if any(key not in summary for summary in summaries.values()):
-            continue  # Older reports omit the coverage and damage-rate fields.
         cells = []
         for summary in summaries.values():
             value = summary[key]

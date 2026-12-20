@@ -5,7 +5,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 from scipy.special import ndtr
 
-from .beam_model import ELEMENTARY_CHARGE_C
+from .beam_model import incident_electrons
 from .probe import ElasticCollisions
 
 
@@ -52,7 +52,6 @@ class PulseMonitor:
 @dataclass(frozen=True)
 class ADFCamera:
     pixels: tuple = (48, 48)  # rows, columns
-    aim_grid: tuple = (12, 12)
     current_pA: float = 35.
     pixel_dwell_s: float = 1e-6
     fwhm_A: float = 1.1
@@ -61,9 +60,8 @@ class ADFCamera:
     efficiency: float = 1.
 
     def __post_init__(self):
-        for shape in (self.pixels, self.aim_grid):
-            if len(shape) != 2 or any(not isinstance(n, (int, np.integer)) or n < 1 for n in shape):
-                raise ValueError("Provide positive integer raster dimensions")
+        if len(self.pixels) != 2 or any(not isinstance(n, (int, np.integer)) or n < 1 for n in self.pixels):
+            raise ValueError("Provide positive integer raster dimensions")
         if (not np.isfinite([self.current_pA, self.pixel_dwell_s, self.fwhm_A, self.inner_mrad,
                              self.outer_mrad, self.efficiency]).all() or self.current_pA < 0
                 or min(self.pixel_dwell_s, self.fwhm_A) <= 0 or not 0 < self.efficiency <= 1
@@ -76,13 +74,7 @@ class ADFCamera:
 
     @property
     def electron_rate(self):
-        return self.current_pA * 1e-12 / ELEMENTARY_CHARGE_C
-
-    def aim_points(self, box, z):
-        rows, cols = self.aim_grid
-        y, x = np.indices((rows, cols))
-        return np.column_stack(((x.ravel()+.5)*box[0]/cols, (y.ravel()+.5)*box[1]/rows,
-                                np.full(rows*cols, z)))
+        return incident_electrons(self.current_pA, 1.)
 
     def raster_flux(self, positions, box, pbc):
         # Time average over a uniformly interleaved full-field scan, convolved with the spot.

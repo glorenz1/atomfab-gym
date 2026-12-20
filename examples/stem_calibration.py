@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
 
 from atomfab_gym import STEMScenario
-from atomfab_gym.agents.stem import locate_peaks, projected_shell
+from atomfab_gym.perception import locate_peaks, projected_shell
 from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.physics.registration import graphene_frame, shell_phase, sublattice_change
 from atomfab_gym.simulation.stem import OPEN, STEMResponse, projected_offsets

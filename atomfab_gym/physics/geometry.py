@@ -30,20 +30,6 @@ def create_graphene(nx=6, ny=4, bond_length=1.42, vacuum=30.0):
                          np.full(len(xy), 6, dtype=int), np.array([nx*w, ny*h, vacuum]))
 
 
-def add_substitutional_si(positions, species, atom_index):
-    """Return copies of positions and atomic numbers with selected C sites replaced."""
-    z = np.array(species, copy=True)
-    ids = np.atleast_1d(atom_index)
-    if np.shape(positions) != (len(z), 3) or z.ndim != 1 or not np.isin(z, [6, 14]).all():
-        raise ValueError("Expected matching positions and C/Si atomic numbers")
-    if ids.ndim != 1 or ids.dtype.kind not in "iu" or np.any((ids < 0) | (ids >= len(z))):
-        raise ValueError("Invalid substitution index")
-    if len(np.unique(ids)) != len(ids) or np.any(z[ids] != 6):
-        raise ValueError("Each selected site must be a distinct carbon atom")
-    z[ids] = 14
-    return np.array(positions, copy=True), z
-
-
 def masses(species):
     if not np.isin(species, [6, 14]).all():
         raise ValueError("Only C and Si are supported")
@@ -56,14 +42,7 @@ def bond_cutoff(bond, species, rows=slice(None)):
     if species is None:
         return threshold
     z = np.asarray(species)
-    # ASE covalent radii (Å). The archived C/Si classifiers need only these two.
-    if np.all((z == 6) | (z == 14)):
-        radii = np.where(z == 6, .76, 1.11)
-    else:
-        from ase.data import covalent_radii
-        radii = covalent_radii[z]
+    if not np.all((z == 6) | (z == 14)):
+        raise ValueError("Only C and Si are supported")
+    radii = np.where(z == 6, .76, 1.11)  # ASE covalent radii in Å
     return np.maximum(threshold, 1.10 * (radii[rows, None] + radii[None, :]))
-
-
-def minimum_image(delta, box):
-    return delta - box * np.rint(delta / box)

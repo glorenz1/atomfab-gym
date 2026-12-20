@@ -6,7 +6,7 @@ import numpy as np
 from ase import Atoms
 from ase.calculators.calculator import CalculationFailed
 
-from .potentials import Neighbors, register_potential
+from .potentials import Neighbors
 
 
 class TightBinding:
@@ -16,7 +16,7 @@ class TightBinding:
     electronic calculation can remain sensitive to the third repeat distance.
     """
 
-    def __init__(self, species, box, *, capacity, pbc):
+    def __init__(self, species, box, *, pbc):
         try:
             from tblite.ase import TBLite
         except ModuleNotFoundError as exc:
@@ -66,10 +66,3 @@ class TightBinding:
             jax.ShapeDtypeStruct(x.shape, x.dtype),
         )
         return jax.pure_callback(singlepoint, shape, x)
-
-
-def enable_tight_binding():
-    from .potentials import POTENTIALS
-
-    if "gfn1-xtb" not in POTENTIALS:
-        register_potential("gfn1-xtb", TightBinding)

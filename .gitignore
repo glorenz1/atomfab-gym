@@ -29,11 +29,5 @@ htmlcov/
 .ipynb_checkpoints/
 *.executed.ipynb
 runs/
-dimer_replay.html
 /outputs/
 /artifacts/
-/notebooks/impact_trajectory.npz
-/notebooks/impact_replay.html
-/notebooks/beam_scan.json
-/notebooks/focused-scan.csv
-/notebooks/collision-audit.csv

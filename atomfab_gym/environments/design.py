@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 
 from .lattice import Lattice, TargetStructure, matching_distance
-from .fabrication_tasks import exchange_witness
 
 
 def write_json(path, document):
@@ -87,6 +86,32 @@ class RunSettings:
             raise ValueError("Choose the fabrication or stochastic synthetic rate table")
 
 
+def _check_route(lattice, target, budget):
+    """Construct a collision-free path for indistinguishable Si within both budgets."""
+    lattice.validate(target)
+    costs = lattice.target_distances(target.editable, target.sites)
+    current = np.array(target.initial)
+    distance = matching_distance(costs, current)
+    if distance > budget:
+        raise ValueError(f"Target needs at least {distance} successful unit exposures")
+    while distance:
+        for i, origin in enumerate(current):
+            for dest in lattice.neighbors[origin]:
+                if dest in current or dest not in target.editable:
+                    continue
+                candidate = current.copy()
+                candidate[i] = dest
+                if matching_distance(costs, candidate) < distance:
+                    current = candidate
+                    distance -= 1
+                    break
+            else:
+                continue
+            break
+        else:
+            raise ValueError("No legal path to target within the editable region")
+
+
 def episode_target(design, settings, rng, *, manual=False, lattice=None):
     """Generate an exact matching-distance start using legal reverse exchanges."""
     lattice = lattice if lattice is not None else Lattice(design.nx, design.ny)
@@ -97,13 +122,13 @@ def episode_target(design, settings, rng, *, manual=False, lattice=None):
 
     def target(initial):
         return TargetStructure(tuple(sorted(initial)), design.target, design.name, editable,
-                               sensitive=design.sensitive, dose_limit=settings.exposure)
+                               sensitive=design.sensitive)
 
     if manual:
         if design.initial is None:
             raise ValueError("Draw an initial configuration first")
         result = target(design.initial)
-        exchange_witness(lattice, result, settings.actions, max_dopants=len(design.target))
+        _check_route(lattice, result, min(settings.actions, settings.exposure))
         return result
 
     rng = np.random.default_rng(rng)

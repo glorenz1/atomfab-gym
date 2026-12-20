@@ -8,8 +8,7 @@ from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.literature_rates import EFFECTIVE_FWHM_A, site_hazards
 from atomfab_gym.physics.probe import ScanningProbe
 from atomfab_gym.simulation.collision_response import local_cache, next_hit
-from atomfab_gym.simulation.first_events import MeasuredRates, probabilities
-from .actions import decode_action, fabrication_spaces, site_observation
+from .actions import decode_action, fabrication_spaces, site_action_mask, site_observation
 from .design import RunSettings, episode_target
 from .lattice import Lattice, matching_distance
 
@@ -43,6 +42,7 @@ class IrradiationEnv(gym.Env):
         n_si = design.dopant_count
         self.measurements = measurements
         if measurements is not None:
+            from atomfab_gym.simulation.first_events import MeasuredRates
             if (not isinstance(measurements, MeasuredRates) or recoil is not None or not manual
                     or design.initial is None or probe is None or bond_A not in (None, 1.42)):
                 raise ValueError("MeasuredRates requires an explicit probe and manual site start without recoil")
@@ -62,8 +62,6 @@ class IrradiationEnv(gym.Env):
                 if recoil.potential != "tersoff":
                     raise ValueError("Supply the reference sheet bond_A for this force provider")
                 bond_A = 1.460601
-        if any(self.probe.drift_A_s):
-            raise ValueError("Use a stationary probe with fixed +z incidence")
         if not np.isfinite(bond_A) or bond_A <= 0:
             raise ValueError("Require a finite positive bond length in Å")
         self.lattice = Lattice(design.nx, design.ny, bond=bond_A,
@@ -97,12 +95,6 @@ class IrradiationEnv(gym.Env):
     def __setstate__(self, state):
         vars(self).update(state)
         self._init_cache()
-        if "costs" in state and "initial_distance" not in state:
-            # Older in-progress snapshots cached paths through protected sites.
-            editable = self.lattice.ids[~self.protected]
-            self.costs = self.lattice.target_distances(editable, self.design.target)
-            self.initial_distance = (matching_distance(self.costs, self.design.initial) if self.manual
-                                     else self.settings.displacement)
 
     def close(self):
         self._prepare.cache_clear()
@@ -165,8 +157,7 @@ class IrradiationEnv(gym.Env):
         silicon = self.species[self._atoms] == 14
         dest = self.lattice.neighbors[self.sites[:self.design.dopant_count]]
         editable = ~(silicon[dest] | self.protected[dest])
-        available = np.arange(1, 4) <= self.settings.exposure - self.exposure
-        self._legal = (editable[..., None] & available & (not self._done)).ravel()
+        self._legal = site_action_mask(editable, len(editable), self.settings.exposure - self.exposure, self._done)
         return site_observation(self.lattice, silicon, self.target, self.protected, self._atoms,
                                 positions_A=self.positions.copy(), action_mask=self.action_masks().astype(np.int8),
                                 budget=np.array([self.settings.actions - self.steps,
@@ -246,6 +237,7 @@ class IrradiationEnv(gym.Env):
 
     def probabilities(self, action):
         """First-mark probabilities including censoring. No draws or state changes."""
+        from atomfab_gym.simulation.first_events import probabilities
         rates, dwell, _ = self._rates(action)
         return probabilities(rates, dwell)
 
@@ -255,6 +247,7 @@ class IrradiationEnv(gym.Env):
         Limits are unavailable for the isolated threshold fit. They never cover
         systematic error in the physical or observation model.
         """
+        from atomfab_gym.simulation.first_events import probabilities
         if not 0 < alpha < 1:
             raise ValueError("Require 0 < alpha < 1")
         rates, dwell, bounds = self._rates(action, alpha)

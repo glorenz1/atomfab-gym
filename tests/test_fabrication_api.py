@@ -52,7 +52,7 @@ def test_hybrid_checks_swaps_and_exposes_md_state(tmp_path, monkeypatch):
         assert env.observation_space.contains(obs)
         assert obs["atom_at_site"][0] == start["atom_at_site"][1]
         assert np.any(obs["velocities"]) and np.any(obs["forces"])
-        sim = env.unwrapped.sim.transitions.sim
+        sim = env.unwrapped.transitions.sim
         assert sim.elapsed_steps == 4
         md = sim.get_observation()
         for key in ("positions", "velocities", "forces"):
@@ -226,23 +226,6 @@ def test_historical_q_learning_checkpoint_and_metrics(tmp_path):
     assert [r["completion_rate"] for r in report["summaries"].values()] == [10/12, 1/12, 1.]
 
 
-def test_legacy_plan_and_atomistic_checkpoint_settings(tmp_path):
-    import json
-    from atomfab_gym.environments.research import FabricationConfig
-
-    plan = EvaluationPlan(TRIMER, SETTINGS, 12)
-    document = plan.document()
-    document.pop("manual")
-    document.update(format="graphene-showcase-declaration-v1",
-                    sha256="dab141efc28c745741da50c57d55fec502642d787abca707d3ac0bc8cba0490a")
-    path = tmp_path / "old.json"
-    path.write_text(json.dumps(document))
-    assert EvaluationPlan.load(path) == plan
-    cfg = FabricationConfig.from_dict(dict(mode="fast", observation="participant_full",
-                                           reward_profile="hackathon_v1"))
-    assert cfg == FabricationConfig(mode="fast", observation="benchmark_full", reward_profile="progress_v1")
-
-
 def test_target_conditioned_training_with_changing_dopant_count():
     pair = StructureDesign("pair", 2, 2, (1, 2))
 
@@ -265,3 +248,8 @@ def test_target_conditioned_training_with_changing_dopant_count():
                 obs, _ = env.reset()
         assert set(values) == {TRIMER.target, pair.target}
         assert all(q.any() for q in values.values())
+
+
+def test_fabrication_accepts_only_site_backends():
+    with pytest.raises(ValueError, match="fast or hybrid"):
+        gym.make("atomfab_gym/Fabrication-v0", design=TRIMER, backend="irradiation")

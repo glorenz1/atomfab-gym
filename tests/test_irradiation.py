@@ -12,7 +12,7 @@ from scipy.integrate import quad
 from atomfab_gym import IrradiationEnv, RunSettings, StructureDesign, silicon_sites
 from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.physics import literature_rates as lr
-from atomfab_gym.physics.background_damage import THRESHOLD_EV, VARIANCE_M2_S2, pristine_section
+from atomfab_gym.physics.literature_rates import THRESHOLD_EV, VARIANCE_M2_S2, pristine_section
 from atomfab_gym.physics.beam_model import incident_electrons
 from atomfab_gym.physics.probe import ScanningProbe
 from atomfab_gym.physics.units import FS
@@ -217,8 +217,10 @@ def test_protected_detour_across_backends(manual):
     design = StructureDesign("Detour", 4, 3, (0,), protected=(1,), initial=(2,))
     settings = RunSettings(displacement=4)
     for backend in ("fast", "hybrid", "irradiation"):
-        with gym.make("atomfab_gym/Fabrication-v0", design=design, settings=settings,
-                      manual=manual, backend=backend) as env:
+        name = "Irradiation" if backend == "irradiation" else "Fabrication"
+        kwargs = {} if backend == "irradiation" else dict(backend=backend)
+        with gym.make(f"atomfab_gym/{name}-v0", design=design, settings=settings,
+                      manual=manual, **kwargs) as env:
             obs, info = env.reset(seed=13)
             # Historical policies may flatten observations in insertion order.
             keys = ("si_at_site", "target_si", "protected", "atom_at_site", "neighbors")
@@ -230,18 +232,6 @@ def test_protected_detour_across_backends(manual):
             assert info["distance"] == info["initial_distance"] == 4
             if manual:
                 assert silicon_sites(obs) == (2,)  # 2 → 1 → 0 would take just two hops.
-
-
-def test_resume_pre_cleanup_irradiation_state():
-    design = StructureDesign("Detour", 4, 3, (0,), protected=(1,), initial=(2,))
-    with IrradiationEnv(design, manual=True) as env:
-        env.reset(seed=18)
-        # Simulate the old pickle with full-graph costs and no reset-distance field.
-        env.costs = env.lattice.target_distances(env.lattice.ids, design.target)
-        del env.initial_distance
-        with pickle.loads(pickle.dumps(env)) as restored:
-            assert restored.step(0)[-1]["initial_distance"] == 4
-            assert restored.costs[2, 0] == 4
 
 
 def test_caches_do_not_keep_environments_and_libraries_alive():

@@ -66,8 +66,6 @@ def test_gym_registrations_use_the_public_namespace():
         "atomfab_gym/Fabrication-v0",
         "atomfab_gym/Irradiation-v0",
         "atomfab_gym/STEM-v0",
-        "atomfab_gym/AtomicFabrication-v0",
-        "atomfab_gym/ContinuousControl-v0",
     }
 
 

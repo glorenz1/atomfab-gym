@@ -9,7 +9,8 @@ from scipy.linalg import expm
 from scipy.stats import binomtest
 
 from atomfab_gym import STEMEnv, STEMScenario, StructureDesign
-from atomfab_gym.agents.stem import image_controller, locate_peaks, projected_shell
+from atomfab_gym.agents.stem import image_controller
+from atomfab_gym.perception import locate_peaks, projected_shell
 from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.physics.literature_rates import site_hazards
 from atomfab_gym.physics.microscope import ADFCamera

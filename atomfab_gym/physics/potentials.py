@@ -182,15 +182,8 @@ class Tersoff:
         return float(e), -np.asarray(grad)
 
 
-# Names also identify the force model in portable checkpoints. Factories take
-# (species, box, capacity=..., pbc=...) and implement the Tersoff model protocol.
+# Tersoff parameterizations distributed with the package.
 POTENTIALS = {
     "tersoff": Tersoff,
     "erhart-albe": partial(Tersoff, parameter_file=PARAM_FILE.with_name("SiC_Erhart-Albe.tersoff")),
 }
-
-
-def register_potential(name, factory):
-    if not isinstance(name, str) or not name.strip() or not callable(factory) or name in POTENTIALS:
-        raise ValueError("Use a new potential name and a callable model factory")
-    POTENTIALS[name] = factory

@@ -1,28 +1,74 @@
-# Can a collision library replace online dynamics?
+# Recoil dynamics and quantum event libraries
 
-**Decision.** Move force evaluations out of the repeated-exposure loop for characterized preparations. Keep the library experimental. Independent calculations reproduce Si–C exchange and competing damage, but the sampled angular coverage, agreement between force providers and experimental evidence do not support general quantitative fabrication rates. No learned potential was needed to test this architecture.
+Start with the [first-event API](transition_rates.md). Use a prepared collision library to replay a documented specimen on CPU. Choose live dynamics when studying the response to individual sampled collisions or prescribed impulses. Always report the force model, slab, temperature, incidence energy, angle cutoff and verification window.
 
-[Reference calibration and configuration contrasts](differential_calibration.md) · [Multifidelity validation](quantum_validation.md) · [Try the library](#reproduce-and-extend) · [Matched quantum calculations](#matched-quantum-calculations) · [Counts and uncertainty](#fixed-designs-and-uncertainty)
+## Explicit recoil dynamics
 
-## Design review
+Install `.[physics]`. Choose a force provider explicitly. For GFN1-xTB install `.[reactive]`. Supply the desired cell via `bond_A` for potentials other than Tersoff89.
 
-Freeze the reference at [0e1da04](https://github.com/glorenz1/atomfab-gym/tree/0e1da041dd3b8c4bfe805dce278f65082558bac0) (0.7.0.dev0). The [original irradiation models](irradiation.md) remain available. The following work concerns fixed normal incidence (+z), a stationary focus and elastic scattering in a periodic C/Si slab. No fabrication policy is involved.
+```python
+from atomfab_gym import IrradiationEnv, StructureDesign, legal_actions
+from atomfab_gym.simulation.recoil import RecoilModel
 
-[Si manipulation](https://arxiv.org/abs/1407.4274) involves return of a struck carbon, alternate bonding and sometimes loss. [Direction-dependent branching](https://doi.org/10.1126/sciadv.aav2252) and [thermal motion](https://doi.org/10.1103/PhysRevB.105.235419) make a single cutoff in deposited energy unsafe. [Single-impurity rates](https://arxiv.org/abs/1712.08755) and [cluster observations](https://arxiv.org/abs/1710.09416) constrain different systems. A five-second [STEM endpoint](https://arxiv.org/abs/2311.17894) can contain more than one event.
+pair = StructureDesign("pair", 4, 3, target=(30, 32), initial=(31, 32))
+model = RecoilModel("tersoff", thermal_samples=4, seed=971)
+with IrradiationEnv(pair, manual=True, recoil=model) as env:
+    obs, info = env.reset(seed=3)
+    obs, reward, terminated, truncated, info = env.step(int(legal_actions(obs)[2]))
+    print(info["event"], info["hits"])
+```
 
-| Candidate | Decision before building the library |
-|---|---|
-| Recompute quantum forces at each electron or every hard collision | Keep matched trajectories for validation. A microscopic response lasts hundreds of fs while the hard-collision clock runs on laboratory time. Repeated calculation in identical states wastes work. |
-| [First-principles kinetic Monte Carlo](https://doi.org/10.1103/PhysRevB.73.045433) with thermally activated saddle rates | Reuse the competing clock. The driving rate for a prompt recoil is fluence times a scattering cross section. A thermal Arrhenius barrier alone misses the incoming momentum. |
-| [Topology-based adaptive catalogue](https://arxiv.org/abs/1107.2417) or learned event boundaries | A local graph can suggest queries. Buckling sign, strain, thermal phase, partner Si, azimuth and distant distortions can distinguish identical graphs. Even in-plane point symmetries must preserve the full cell, phase, atom identities and beam. Reflection through the sheet reverses incidence. Defer symmetry pooling and interpolation until held-out tests support them. |
-| Fit an interatomic potential | Expensive labels throughout configuration space. The immediate observable is a small set of final basins. First test whether lower-cost quantum methods agree with each other and independent DFT on those outcomes. |
-| Stratify the scattering integral at a specific preparation | Chosen for a diagnostic prototype. Draw independently inside cells with known scattering mass. Retain ambiguous outcomes, unmeasured mass and competing channels. Use [stratified allocation](https://proceedings.mlr.press/v28/carpentier13.html) and [boundary exploration](https://ijcai.org/proceedings/2013/202) to choose new calculations. Keep prescribed kicks and post-selected examples outside rate estimates. |
+The recoil default uses 35 pA, 1.1 Å FWHM, 1 ms per unit and a 75° center-of-momentum scattering cutoff. These are simulation settings. The probe is fixed through the dwell. The `screened_recoil_v1` process is as follows.
 
-An event clock requires separation of impacts **and** renewal of the prepared distribution after recovery. The time ratio alone cannot establish renewal. Preserve a changed product, stop at unknown successors and test history before attempting a multi-step physical model. Keep the existing fitted isolated-carbon hazard separate to avoid double counting the same collisions.
+1. Prepare a force-converged minimum with L-BFGS. The 0.15 Å Si offset breaks planar symmetry. For a chosen starting geometry pass `options={"positions_A": xyz}` on a manual reset. Initialization can land in different local minima. Empty or duplicate site assignments and changed coordination can put a starting structure outside the site task.
+2. Generate independent finite-temperature samples with natural elemental masses, classical velocities and Langevin evolution. Defaults use 100 fs of thermal preparation, 25 fs damping and 300 K. Remove net drift. Fix the site basins at the pre-impact relaxed positions before any draw. The same basin radius and full graph checks apply throughout the hold. The minimized endpoint must also register on the design lattice. These finite samples approximate intrabasin motion. A short thermostat run does not guarantee equilibrium.
+3. Multiply the periodic probe flux at each actual nucleus by its moving-target screened elastic cross section, divided by the number of thermal samples. Race all atom and phase channels with one exponential clock. There is one channel per nucleus per phase, including Si and shared carbons. Probe attenuation by prior scattering is neglected in the single-layer approximation. Sample angle and azimuth from the same scattering model. The applied momentum and the kinetic energy change include the initial velocity cross term through the MD kick. The impulse-only energy is reported separately.
+4. Evolve unbiased NVE for 160 fs by default. Inspect every step in the final 16 fs. Recheck apparent changes in a second response window. The default 0.1 eV total-energy excursion limit is a numerical rejection tolerance. Reduce the timestep and vary this bound when testing convergence. Relax **the resulting coordinates**. A reciprocal exchange requires persistent atom identities, intact topology and agreement with the relaxed product. Bond damage requires persistent unexpected missing bonds and residual undercoordination after relaxation. Ejection requires detached, outward-moving atoms throughout the verification samples. These are finite-time classifications.
+5. For no change, assume decorrelation and return to the same prepared basin before the next collision. A changed intact product starts a new preparation. Ambiguous evidence, numerical errors and the collision count limit are censored explicitly. Never infer zero risk from unclassified outcomes.
+
+`bank_size=0` samples live angles. A positive integer sets the number of equally likely independent angle draws **per thermal sample and atom**. Responses are computed on demand, with bounded caching and deterministic regeneration. The cache belongs to an exact preparation and never generalizes by neighbor class. The model seed fixes thermal phases and bank entries. The reset seed controls starts and event draws. Resampling a bank cannot create additional independent MD evidence. Check independent bank seeds, increase quadrature and bank sizes and compare against live responses. Prefer live angles for inference.
+
+### Reconstructed specimens and continuous focus
+
+The site task requires a reciprocal substitution graph. Work directly with the same physics for arbitrary C/Si coordinates, vacancies, adatoms or an already reconstructed sheet. Use a consistent periodic xy cell, open z and a carbon scaffold. This example irradiates a densely substituted sheet without assigning a site-task reward.
+
+```python
+import numpy as np
+from atomfab_gym.environments.lattice import Lattice
+from atomfab_gym.physics.probe import ScanningProbe
+from atomfab_gym.simulation.recoil import RecoilModel
+
+lat = Lattice(4, 3)
+z = np.full(48, 6)
+z[:12] = 14
+x = lat.positions.copy()
+x[:12, 2] += .15
+probe = ScanningProbe()
+sample = RecoilModel("tersoff", thermal_samples=4, seed=971).prepare(lat, z, x, 60., probe.min_angle_deg)
+focus = sample.positions[47] + [0.1, -0.1, 0.]  # Å
+print(sample.structure.intact, sample.fmax, sample.hazards(probe, focus).sum())
+seconds, hits = sample.expose(probe, focus, .001, np.random.default_rng(971))
+print(seconds, hits)
+```
+
+A reconstructed specimen stops for inspection after a retained hit. Compare persistent contacts against **both** the relaxed and instantaneous pre-impact graphs. These bond changes depend on the geometric cutoff. No lattice-swap or damage label is inferred for that case. Inspect `positions_A` and the lists of broken and formed contacts. Use `sample.respond(phase, atom, rng, control=True)` for zero impulse and `sample.prescribed(phase, atom, delta_v_A_fs)` for a selected velocity increment. These diagnostics have no incident electron dose.
+
+## Reproduction
+
+Run the checks from the repository root. The isolated check uses the base dependencies. Impact and Tersoff impulse checks require `.[physics]`. For GFN1-xTB install `.[reactive]`. The pytest command also requires `.[test]`. The live runs may take minutes.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 JAX_PLATFORMS=cpu
+python examples/irradiation_validation.py --isolated 20000 --impacts 64
+python examples/irradiation_validation.py --isolated 0 --impulses tersoff
+python examples/irradiation_validation.py --isolated 0 --impulses erhart-albe
+python examples/irradiation_validation.py --isolated 0 --impulses gfn1-xtb
+python -m pytest -q tests/test_irradiation.py
+```
 
 ## What the clock integrates
 
-The optional `quantum_events_v1` library conditions on a complete periodic specimen, an electronic method, a beam energy, a scattering cutoff, a distribution of pre-impact phases and fixed numerical settings. It uses the same moving-nucleus, screened McKinley–Feshbach collision law and periodic Gaussian flux as the live [recoil model](irradiation.md). It introduces no empirical multiplier. The thermal ensemble is explicit. A temperature label alone does not generate a phonon distribution.
+The optional `quantum_events_v1` library conditions on a complete periodic specimen, an electronic method, a beam energy, a scattering cutoff, a distribution of pre-impact phases and fixed numerical settings. It uses the same moving-nucleus, screened McKinley–Feshbach collision law and periodic Gaussian flux as the live [recoil model](transition_rates.md). It introduces no empirical multiplier. The thermal ensemble is explicit. A temperature label alone does not generate a phonon distribution.
 
 Write $S_{pi}(x)$ for the cross section in Å² above $x=\sin^2(\theta_{CM}/2)$ for nucleus $i$ in phase $p$. For a cell $[a,b]$ in one of $K$ equal azimuth sectors and $M$ equally weighted phases, the rate in s⁻¹ is
 
@@ -62,7 +108,7 @@ with IrradiationEnv(design, manual=True, beam_keV=80., probe=probe, recoil=bank)
     print(info["event"], info["damage"], info["delivered_s"], info["hits"])
 ```
 
-An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching. See [command-level limits and the measurement plan](../transition_rates.md).
+An unresolved hit truncates with unknown damage and the last intact observation. A verified product keeps the relaxed coordinates, persistent IDs and any completion or protection result. Further commands from that new state require a separately characterized successor. The legal-action mask describes targeting and budgets only. Sampling a large number of dwells reduces Monte Carlo clock noise without producing any new evidence about branching. See [command-level limits and the measurement plan](transition_rates.md).
 
 For **offline** acquisition install `.[reactive]` from the repository root and run
 
@@ -76,13 +122,34 @@ A worker uses the complete preparation from the archive and the next independent
 
 For a new specimen construct `RecoilStudy` with coordinates in persistent ID order (Si first for Gym), record the exact force protocol in `potential`, and provide explicit thermal phases when appropriate. Use a different seed for independent replications. `study.draw((phase, atom, cell, replicate))` returns x, φ in radians and Δv in Å/fs. The RNG is keyed by the starting **site** to enable paired comparisons across atom orderings. Pass complete states from immediately after the impulse to `study.verify`. The trace contains species, cell lengths, periodic flags, unwrapped Å positions, Å/fs velocities, forces in eV/Å, potential and kinetic energies in eV and time in fs. Verification checks the requested impulse, time grid, Verlet consistency, energy, persistent identities and held geometry. A fresh electronic solve between windows can have a slightly different gradient. Include `trace["restart"] = (forces, potential_eV)` at that boundary. Both gradients enter the continuity check and a difference above 0.02 eV/Å censors the trial. The relaxation callback must use the same electronic method. For each phase, run the unforced preparation for both windows. Pass each result through `study.verify_control(phase, trace, relax)` and build `EventLibrary(study, rows, controls=controls)` from all trials starting at replicate zero per cell. A missing or unstable control blocks the event clock and Gym reset. Diagnostic conditional weights remain accessible. Passing a control is necessary for reuse here and does not establish thermal equilibration. Load only trusted data. Hashing cannot authenticate the electronic method or detect unreported trials.
 
-## Independent evidence and sensitivity
+## Physical limits
 
-**Absolute rates.** The [existing isolated-impurity validation](irradiation.md) gives 0.383 barn for the 60 keV exchange channel. This falls inside the [2014 all-event interval](https://arxiv.org/abs/1407.4274) of 0.244–0.629 barn and below the trimmed interval of 0.423–0.893 barn. The [three-neighbor exposure analysis](quantum_validation.md#independent-dose-check) shows why this numerical agreement alone cannot validate a per-carbon hazard. At 55 keV the fitted model predicts 0.337 exchanges/min versus the 0.73 ± 0.16 reported by [Tripathi et al.](https://arxiv.org/abs/1712.08755) under their acquisition conditions. That study supplied the fitted thresholds. The 80 keV conditional samples below cannot replace this calibration. The [Si dimer experiment](https://arxiv.org/abs/1710.09416) observed Si loss and reconstruction after scanning a pair opposite across a ring. The shared-carbon geometry tested here has a different separation. The observed missing Si does not establish a C-ejection probability.
+The fitted exchange and knock-on thresholds describe competing channels on an ideal sheet. The measurement protocol, effective beam area and selected data affect inferred rates. [Transition rates](transition_rates.md) compares estimates under different assumptions.
 
-**Thermal tail.** In the archived 48-atom exchange the impulse-only energy is 11.2211 eV and the change in kinetic energy of the moving C is 14.5602 eV. The missing term is the initial velocity dotted with the impulse. As a sensitivity test, integrate just the condition that work reaches 14.5602 eV in the screened law with a longitudinal Gaussian carbon-12 velocity, zero transverse velocity and a 75° cutoff. At 60 keV the result is 0.000131 barn for the classical 300 K variance and 0.002932 barn for the published 320000 m²/s² variance. At 55 keV it is 0.0000000671 and 0.0000186 barn respectively. Solving for the angular onset at each velocity and doubling Gauss–Legendre nodes from 32 to 64 changed these values by less than 10⁻⁸ relative. This is a kinematic diagnostic only. A work threshold cannot classify a trajectory. The scaled maximum-energy convention in the isolated fit is a separate integral.
+**Passage, capture and verification differ.** In two selected trajectories, carbon passed silicon without achieving simultaneous capture by 160 fs. Both developed the complete swapped graph later. This observation does not resolve the original short-window labels. A return to the sheet may still reconstruct the wrong bonds. A model that missed the energy cost of moving the departing carbon by just 0.035 eV predicted the wrong sign for the energy change of the remaining lattice on one tested exchange. Validate the entire product, include control trajectories and preserve unresolved mass.
 
-**Clock separation.** For the archived stationary single-Si preparation at 80 keV, 35 pA, 1.1 Å FWHM, 30 mrad convergence and focus on C32, the retained rate over all nuclei is 252.904/s, giving a mean wait of 3.95 ms. The probability of another retained hit within 320 fs at that rate is 8.09 × 10⁻¹¹. Changing the angular cutoff from 75° to 30° or 120° gives 2312.32/s or 45.18/s. The collision frequency is cutoff dependent. These results alone cannot bound the formation rate of defects or the lifetime of trapped adatoms.
+The tables below summarize earlier experiments and calculations. The [release checks](validation.md) cover replay and selected mechanism comparisons. The event files contain conditional simulation records. Raw microscope sessions and independent electronic-structure calculations are external.
+
+### Unbiased impact trials
+
+Each row uses 64 paired 1 ms dwells, seeds 971–1034, +z 60 keV, default scanning probe, a 4 × 3 Tersoff89 sheet and four thermal phases seeded 971. Live angles were drawn independently per hit. Each dwell started in the same prepared basin. No verified exchange or persistent damage was observed on the registered sheets. The upper endpoint is the pointwise two-sided 95% Wilson interval for exchange **among classified dwells**. It excludes uncertainty from unresolved trials, force choice and finite phase sampling.
+
+| Initial Si sites | Focus C | No retained hit | Resolved unchanged after hits | Unresolved | Exchange upper endpoint |
+|---|---:|---:|---:|---:|---:|
+| 31 | 30 | 36 | 28 | 0 | 5.66% |
+| 31,32 | 30 | 36 | 28 | 0 | 5.66% |
+| 30,32 | 29 | 36 | 28 | 0 | 5.66% |
+| 30,32 | 31 (shared) | 36 | 25 | 3 | 5.92% |
+| 30,31,32 | 29 | 36 | 28 | 0 | 5.66% |
+| 4,5,6,31,32,33 | 3 | 36 | 9 | 19 | 7.87% |
+
+Registration changed the trimer readout. Against the undeformed lattice, 12 trials were unresolved, including six in which atoms 31 and 44 lost site labels before impact despite unchanged connectivity. Using the pre-impact relaxed positions as fixed basin centers restored the labels. The repeat resolved those cases as unchanged. The zero-impulse test checks the previously ambiguous phase. There is no relaxation of the graph or final reciprocal-site requirements.
+
+For the last row, even the finite sample admits 0–19 exchanges if the unresolved cases are left unconstrained. A dense 12-Si strip on sites 0–11 left the graph domain during preparation. Focusing C47 produced 23 dwells without retained hits, 39 reconstructed-specimen readouts and two unresolved cases. There is no valid target-graph exchange denominator for this strip.
+
+For the adjacent pair focused on C30, the total retained hit rates with 4, 8, 16 and 32 independent thermal phases were 469, 469, 470 and 470 s⁻¹ at 75°. At 90° they were 269, 268, 270 and 269 s⁻¹. Phase standard errors at 32 were 1.10 and 0.63 s⁻¹. Stable total hazard does not establish convergence of rare products. Soft scattering, electronic excitation, open-system heat transport and healing by external atoms remain outside the model.
+
+The adjacent pair took 12.4 s for 64 live dwells after preparation. With four cached angles per phase and nucleus, the first 64 averaged 9.0 dwells/s and a repeat over 1,000 seeds starting at the same seed averaged 98/s including new cache entries. These measurements apply to repeated exposure of one geometry. Novel structures incur relaxation and response costs. No multi-Si predictive accuracy or useful exchange frequency for training has been established.
 
 ### Five-second experimental check
 
@@ -147,9 +214,3 @@ Each row has 16 attempted C32 impacts. Counts are unweighted. Columns headed σ 
 | Shared C, xTB, 48 Å | 0 | 2 | 0 | 10 | 4 | 0 [0, 154.382] | 45.349 [0.030, 154.412] | 45.774 |
 
 The methods disagreed on one of seven jointly resolved isolated trials. They agreed on five jointly resolved pair trials at 14 Å. Comparing just those five would hide the other eleven. The 16.875 eV prescribed single-Si test also gave different mechanisms in the first window. Both tight-binding methods showed exchange, while PBE showed bond damage and a returning carbon. By 320 fs the PBE hold showed a reciprocal exchange. The inconsistent windows leave this event unresolved. This preparation did not reproduce a clean isolated ejection at the literature threshold.
-
-### Speed, reproducibility and limits
-
-With one fixed focus, 1 ms dwell and seed 971, the four control-passing libraries took 10–14 ms each to load and executed 64,000–69,000 cached clock draws/s on one CPU process. In 100,000 draws per library the largest deviation from the exact empirical first-mark probability was 1.21 binomial standard deviations. For example, 338 isolated xTB draws yielded exchange versus 354 expected. Resetting Gym and issuing one command per seed gave 1,267–1,404 episodes/s. Repeating the 2,000 seeds 971–2970 reproduced the hash of final coordinates, reward, termination, truncation, event and delivered time for each library. These are warm, repeated 48-atom preparations. New geometries still need offline work. A single 160 fs PBE trajectory for the 15 eV isolated kick took 989 s on 16 MPI ranks.
-
-At the isolated focus the unsampled atoms alone contribute 6.54 retained hits/s. The measured and unresolved cells on C32 cover a further 246.36/s. A large replay count cannot overcome missing coverage. There is no demonstrated multi-step physical model for arbitrary patterns. The next discriminating calculations are provider-specific equilibration and controls, k-point and supercell convergence, matched kicks spanning each thermal and angular boundary, independently sampled held-out cells, and dose-resolved experimental data for known buckling and neighbors. Test the cost of those labels before fitting a potential. Prompt events alone cannot identify slow defect evolution, electronic excitation or healing by external atoms.

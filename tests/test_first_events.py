@@ -32,26 +32,24 @@ def measured(doc, design=PAIR, probe=PROBE):
     return IrradiationEnv(design, manual=True, probe=probe, measurements=MeasuredRates(**doc))
 
 
-def test_common_entry_and_seeded_irradiation():
+def test_registered_and_seeded_irradiation():
     d = StructureDesign("one", 4, 3, (32,), initial=(31,))
-    for name in ("Fabrication", "Irradiation"):
-        kwargs = dict(backend="irradiation") if name == "Fabrication" else {}
-        with gym.make(f"atomfab_gym/{name}-v0", design=d, manual=True, **kwargs) as env:
-            obs, info = env.reset(seed=971)
-            assert info["model"] == "isolated_c12_v1" and not info["calibrated"]
-            assert "site_rates" not in obs and info["physical_fabrication_s"] is None
-            report = env.unwrapped.rate_report(A)
-            assert report["uncertainty"] is None
-            assert report["probabilities"] == env.unwrapped.probabilities(A)
-            assert report["probabilities"]["miss"] == pytest.approx(np.exp(-sum(report["rates_s"].values())))
-            direct = IrradiationEnv(d, manual=True)
-            direct.reset(seed=971)
-            np.testing.assert_equal(env.step(A), direct.step(A))
+    with gym.make("atomfab_gym/Irradiation-v0", design=d, manual=True) as env:
+        obs, info = env.reset(seed=971)
+        assert info["model"] == "isolated_c12_v1" and not info["calibrated"]
+        assert "site_rates" not in obs and info["physical_fabrication_s"] is None
+        report = env.unwrapped.rate_report(A)
+        assert report["uncertainty"] is None
+        assert report["probabilities"] == env.unwrapped.probabilities(A)
+        assert report["probabilities"]["miss"] == pytest.approx(np.exp(-sum(report["rates_s"].values())))
+        direct = IrradiationEnv(d, manual=True)
+        direct.reset(seed=971)
+        np.testing.assert_equal(env.step(A), direct.step(A))
 
 
 @pytest.mark.parametrize("mode", ["ansi", "rgb_array"])
 def test_irradiation_render_keeps_last_intact_map_on_censoring(mode):
-    with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation", design=PAIR, manual=True,
+    with gym.make("atomfab_gym/Irradiation-v0", design=PAIR, manual=True,
                   render_mode=mode, probe=PROBE, measurements=MeasuredRates(**document())) as env:
         env.reset(seed=1)
         initial = env.render()
@@ -68,7 +66,7 @@ def test_irradiation_render_keeps_last_intact_map_on_censoring(mode):
 def test_command_bounds_and_real_library():
     bank = EventLibrary.load(files("atomfab_gym.data").joinpath("recoil_80keV_xtb_single.json"))
     d = StructureDesign("one", 4, 3, (32,), initial=(31,))
-    with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation", design=d, manual=True,
+    with gym.make("atomfab_gym/Irradiation-v0", design=d, manual=True,
                   beam_keV=80, recoil=bank, probe=PROBE) as wrapped:
         env = wrapped.unwrapped
         env.reset(seed=1, options={"positions_A": bank.positions})
@@ -90,7 +88,7 @@ def test_command_bounds_and_real_library():
 
 def test_shared_carbon_one_clock_two_different_branches():
     m = MeasuredRates(**json.loads(json.dumps(document())))
-    with gym.make("atomfab_gym/Fabrication-v0", backend="irradiation", design=PAIR,
+    with gym.make("atomfab_gym/Irradiation-v0", design=PAIR,
                   manual=True, measurements=m, probe=PROBE) as wrapped:
         obs, info = wrapped.reset(seed=2)
         assert info["temperature_K"] == 290 and info["library_sha256"] == m.digest
@@ -184,3 +182,13 @@ def test_external_arrays_cannot_change_coverage_or_carbon_identity():
     info["structural_action_mask"].fill(0)
     assert env.rate_report(A+2)["dwell_s"] == pytest.approx(.3)
     assert env.step(A)[-1]["intended_pair"] == (0, carbon)
+
+
+def test_probability_summary_keeps_unresolved_trials():
+    from atomfab_gym.evaluation.beam_experiment import probability_summary
+
+    assert probability_summary([None])["probability"] is None
+    result = probability_summary([False, None, True])
+    assert (result["classified"], result["unknown"], result["probability"]) == (2, 1, .5)
+    assert result["sample_bounds"] == [1/3, 2/3]
+    assert result["wilson95"][0] < .5 < result["wilson95"][1]
