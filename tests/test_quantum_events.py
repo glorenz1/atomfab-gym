@@ -7,6 +7,8 @@ import pytest
 from atomfab_gym import IrradiationEnv, StructureDesign, encode_action
 from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.physics.probe import ScanningProbe
+from atomfab_gym.physics.units import FS
+from atomfab_gym.simulation.first_events import _finite_race
 from atomfab_gym.simulation.quantum_events import EventLibrary, RecoilStudy
 
 
@@ -97,6 +99,46 @@ def test_reject_wrong_impulse_and_discontinuous_restart():
     assert s.verify(key, trace, None)["outcome"] == "unresolved"
 
 
+@pytest.mark.parametrize("label,stop", [
+    ("invalid or unstable structure", True), ("coordination defect", True),
+    ("other rearrangement", True), ("verified Si–C exchange", False),
+    ("buckling inversion", False), ("bond damage", False), ("atom ejection", False),
+])
+def test_outcomes_only_skips_only_irrevocably_unresolved_windows(monkeypatch, label, stop):
+    from atomfab_gym.simulation import quantum_events
+    from atomfab_gym.simulation.collision_response import can_verify_intact
+
+    s = study(response_fs=1., hold_fs=1.)
+    key = (0, 1, 0, 0)
+    t = np.arange(2*s.steps+1)*.5
+    v = np.zeros((len(t), *s.positions.shape))
+    v[:, 1] = s.draw(key)[2]
+    energy = np.zeros((len(t), 2))
+    energy[:, 1] = .5*np.sum(s.masses[:, None]*(FS*v)**2, axis=(1, 2))
+    trace = dict(unwrapped=s.positions+t[:, None, None]*v, velocities=v,
+                 forces=np.zeros_like(v), energy=energy, time_fs=t)
+    prefix = {k: a[:s.steps+1] for k, a in trace.items()}
+    for data in (prefix, trace):
+        data.update(box=s.lattice.box, pbc=s.lattice.pbc, species=s.species)
+    # Isolate the stopping decision from the geometric classifier.
+    monkeypatch.setattr(quantum_events, "classify", lambda *args, **kwargs: label)
+    full = s.verify(key, prefix, None)
+    assert full["reason"] == "missing second window"
+    assert can_verify_intact(full["first_window"]) == (label in (
+        "verified Si–C exchange", "buckling inversion"))
+    assert can_verify_intact("no change")
+    quick = s.verify(key, prefix, None, outcomes_only=True)
+    if stop:
+        assert quick["reason"] == "no verifiable product in first window"
+        assert quick["outcome"] == s.verify(key, trace, None)["outcome"] == "unresolved"
+        assert EventLibrary(s, [quick]).bank_size == 1
+        monkeypatch.setattr(quantum_events, "classify",
+                            lambda hold, **kwargs: label if len(hold) == s.tail else "bond damage")
+        assert s.verify(key, trace, None)["reason"] == "inconsistent verification windows"
+    else:
+        assert quick == full
+
+
 @pytest.mark.parametrize("method", ["xtb", "dftb"])
 @pytest.mark.parametrize("geometry", ["single", "pair"])
 def test_real_quantum_archives(method, geometry):
@@ -168,6 +210,74 @@ def test_exchange_uses_measured_product_and_censors_unknown_successor():
             np.testing.assert_array_equal(obs["positions_A"], info["hits"][0]["positions_A"])
             results.append((info["delivered_s"], obs["positions_A"].tobytes()))
     assert results[0] == results[1]
+
+
+def test_finite_race_agrees_with_explicit_permutations_and_poisson_tail():
+    from itertools import product
+    from scipy.stats import poisson
+
+    # Two measured cells. One has a single return, one has a return
+    # and a transformation. The third is unmeasured.
+    shares = np.array([.3, .5, .2])
+    counts = np.array([[1, 0], [1, 1], [0, 0]])
+    for limit in (1, 2, 3, 128):
+        expected = np.zeros(5)
+        # At most two returns, so three collisions settle every ordering.
+        for length in range(4):
+            prob = poisson.pmf(length, 2.) if length < 3 else poisson.sf(2, 2.)
+            for order in product(range(3), repeat=length):
+                for pair in ([0, 1], [1, 0]):
+                    cells = [[0], list(pair), []]
+                    label = 0
+                    for k, j in enumerate(order):
+                        if k == limit:
+                            label = 4
+                        elif not cells[j]:
+                            label = 2 if j == 2 else 3
+                        else:
+                            label = cells[j].pop()
+                        if label:
+                            break
+                    expected[label] += prob * np.prod(shares[list(order)]) / 2
+        np.testing.assert_allclose(_finite_race(shares, counts, 2., limit), expected)
+
+
+def test_finite_race_is_unbiased_for_fresh_draws_until_exhaustion():
+    from scipy.stats import binom, poisson
+
+    p, mu, n = .3, 2.1, 5
+    average = np.zeros(5)
+    plugin = 0.
+    for k in range(n+1):
+        weight = binom.pmf(k, n, p)
+        average += weight * _finite_race([1.], np.array([[n-k, k]]), mu, 128)
+        plugin += weight * (1 - np.exp(-mu * k / n))
+    expected = sum((1-p)**k * p * poisson.sf(k, mu) for k in range(n))
+    assert average[1] == pytest.approx(expected)
+    assert average[3] == pytest.approx((1-p)**n * poisson.sf(n, mu))
+    assert plugin < expected < 1 - np.exp(-p*mu) <= expected + average[3]
+    assert average.sum() == pytest.approx(1.)
+
+
+def test_finite_probabilities_distinguish_unmeasured_from_exhausted():
+    bank = EventLibrary.load(files("atomfab_gym.data").joinpath("recoil_80keV_xtb_single.json"))
+    probe, focus = ScanningProbe(), bank.positions[32]
+    assert bank.finite_probabilities(probe, focus, 0.)["miss"] == 1.
+    w = bank.hazards(probe, focus)
+    p = bank.finite_probabilities(probe, focus, .001, pair=(0, 32))
+    assert sum(p.values()) == pytest.approx(1.)
+    assert p["unmeasured"] > 0 and p["exhausted"] == 0 and p["unresolved"] > 0
+    assert p["exchange"] > 0 and p["unintended exchange"] == p["limit"] == 0.
+    # The limit censors a second request. Zero hits or exactly one
+    # verified return before blanking both leave the sheet unchanged.
+    short = bank.finite_probabilities(probe, focus, .001, max_hits=1)
+    returns = bank.bounds(w, "no change")["resolved"]
+    assert short["miss"] == pytest.approx(np.exp(-.001*w.sum()) * (1 + .001*returns))
+    assert short["limit"] > 0 and short["exhausted"] == 0.
+    assert sum(short.values()) == pytest.approx(1.)
+    for args in [dict(dwell=-1.), dict(dwell=.1, max_hits=0), dict(dwell=.1, max_hits=129)]:
+        with pytest.raises(ValueError):
+            bank.finite_probabilities(probe, focus, **args)
 
 
 def test_weighted_empirical_clock_and_disjoint_mass():

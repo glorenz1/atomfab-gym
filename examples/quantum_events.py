@@ -13,7 +13,7 @@ from atomfab_gym.physics.probe import ScanningProbe
 from atomfab_gym.simulation.quantum_events import EventLibrary
 
 
-def calculate(study, key):
+def calculate(study, key, *, outcomes_only=False):
     """One fresh NVE trajectory and force-off verification, without a policy."""
     from importlib.metadata import version
     from ase import Atoms, units
@@ -57,7 +57,7 @@ def calculate(study, key):
     md.attach(capture)
     try:
         md.run(study.steps)
-        result = study.verify(key, trace, relax)
+        result = study.verify(key, trace, relax, outcomes_only=outcomes_only)
         if result.get("reason") == "missing second window":
             if cfg["potential"].endswith("restart at 160 fs"):
                 a.calc = calculator()
@@ -75,6 +75,8 @@ def main():
     parser.add_argument("--method", choices=["xtb", "dftb"], default="xtb")
     parser.add_argument("--input", type=Path, help="Continue from a previous library")
     parser.add_argument("--refine", type=int, default=0, help="Number of new adaptive calculations")
+    parser.add_argument("--outcomes-only", action="store_true",
+                        help="Skip the second window only for guaranteed unresolved marks")
     parser.add_argument("--output", type=Path, help="New JSON archive for the augmented library")
     args = parser.parse_args()
     if args.refine < 0 or args.refine and (not args.output or args.output.exists()):
@@ -88,7 +90,7 @@ def main():
     focus = bank.positions[atom]
     for _ in range(args.refine):
         _, key = bank.priorities(probe, focus)[0]
-        result = calculate(bank.study, key)
+        result = calculate(bank.study, key, outcomes_only=args.outcomes_only)
         print(key, result["outcome"], result.get("reason", ""))
         bank = bank.extend([result])
         bank.save(args.output)

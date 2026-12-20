@@ -3,7 +3,8 @@ from hashlib import sha256
 import json
 
 import numpy as np
-from scipy.special import gammaincinv, gammainccinv
+from scipy.special import factorial, gammainc, gammaincinv, gammainccinv
+from scipy.stats import poisson
 
 from .collision_response import next_hit
 
@@ -28,6 +29,48 @@ def probabilities(rates, seconds):
         raise ValueError("One dwell duration required")
     p = competing(list(rates.values()), seconds)
     return dict(zip(("miss", *rates), p.tolist()))
+
+
+def _finite_race(shares, counts, mean, max_hits):
+    """Average over all collision orders and within-cell permutations.
+
+    Column zero counts verified returns. Remaining columns count stopping
+    marks. The last three outputs are unmeasured, exhausted and hit limit.
+    Each polynomial coefficient is a probability divided by k factorial.
+    This turns the binomial interleaving of two independent streams into
+    convolution. Limit the order so double precision factorials stay finite.
+    """
+    if type(max_hits) is not int or not 1 <= max_hits <= 128:
+        raise ValueError("Use a hit limit from 1 to 128")
+    if np.ndim(mean) or not np.isfinite(mean) or mean < 0:
+        raise ValueError("Require a finite nonnegative expected collision count")
+    survive = np.ones(1)
+    stop = np.zeros((counts.shape[1] + 1, 1))
+    for share, row in zip(shares, counts):
+        if not share:
+            continue
+        n, r = row.sum(), row[0]
+        k = np.arange(min(r, max_hits) + 1)
+        # First k draws are returns, then a specified stopping mark.
+        a = np.ones(len(k))
+        a[1:] = np.cumprod(share * (r - k[:-1]) / ((n - k[:-1]) * k[1:]))
+        b = np.zeros((len(stop), len(k)))
+        b[:-2] = row[1:, None] * (share * a / np.maximum(1, n - k))
+        if k[-1] == n:
+            b[-1 if n else -2, -1] = share * a[-1]
+
+        # The next stopping mark can come from either stream.
+        stop = np.array([np.convolve(old, a) + np.convolve(survive, new)
+                         for old, new in zip(stop, b)])[:, :max_hits+1]
+        survive = np.convolve(survive, a)[:max_hits+1]
+
+    k = np.arange(len(survive))
+    fact = factorial(k)
+    blank = (survive * fact) @ poisson.pmf(k, mean)
+    tails = gammainc(k + 1, mean)  # P(Poisson(mean) > k)
+    first = stop[:, :max_hits] @ (fact * tails)[:max_hits]
+    limit = survive[-1] * fact[-1] * tails[-1] if k[-1] == max_hits else 0.
+    return np.r_[blank, first, limit]
 
 
 def uncertainty(intervals, total, seconds, alpha):

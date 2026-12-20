@@ -17,8 +17,10 @@ from atomfab_gym.evaluation.structural_analysis import analyze
 from atomfab_gym.physics.literature_rates import normal_flux
 from atomfab_gym.physics.probe import ElasticCollisions
 from atomfab_gym.physics.units import FS
-from .collision_response import AXIS, classify, endpoint, local_cache, next_hit, verify_product
-from .first_events import probabilities, uncertainty
+from .collision_response import (
+    AXIS, can_verify_product, classify, endpoint, local_cache, next_hit, verify_product,
+)
+from .first_events import _finite_race, probabilities, uncertainty
 
 
 def _outcome(row, pair):
@@ -125,17 +127,23 @@ class RecoilStudy:
         return dict(key=list(key), study=self.digest, cm_x=x, cm_phi_rad=phi,
                     outcome="unresolved", reason=str(reason))
 
-    def verify(self, key, trace, relax):
+    def verify(self, key, trace, relax, *, outcomes_only=False):
         """Audit an NVE trajectory. relax(x) must return coordinates and forces
         from a minimum of x with the same force provider. Use failure() for SCF
         failures. Every trajectory starts immediately after the impulse.
+
+        With outcomes_only=True, stop after the first complete window if
+        every continuation must remain unresolved under this verifier.
+        The observation still counts. A shortened trace cannot diagnose
+        late reactions, and its reason, duration and digest can differ.
+        Controls and all potentially resolvable events keep their checks.
         """
         row = self.failure(key, "missing second window")
         p, a = key[:2]
         x, v = self.phases[p]
         kicked = v.copy()
         kicked[a] += self.draw(key)[2]
-        return self._audit(x, kicked, row, trace, relax)
+        return self._audit(x, kicked, row, trace, relax, outcomes_only=outcomes_only)
 
     def verify_control(self, phase, trace, relax):
         """Test unforced persistence through both windows and final relaxation."""
@@ -146,7 +154,7 @@ class RecoilStudy:
         x, v = self.phases[phase]
         return self._audit(x, v, row, trace, relax)
 
-    def _audit(self, x, kicked, row, trace, relax):
+    def _audit(self, x, kicked, row, trace, relax, *, outcomes_only=False):
         xyz, vel, f, energy, t = (np.asarray(trace[k]) for k in
                                   ("unwrapped", "velocities", "forces", "energy", "time_fs"))
         lat, z = self.lattice, self.species
@@ -208,6 +216,10 @@ class RecoilStudy:
             if end == self.steps:
                 row["first_window"] = label
                 if (label != "no change" or "control_phase" in row) and len(t) == end+1:
+                    # A later change of label fails the agreement check below.
+                    # Keeping this label would fail verify_product instead.
+                    if outcomes_only and not can_verify_product(label):
+                        return dict(row, reason="no verifiable product in first window")
                     return row
             elif label != row["first_window"]:
                 return dict(row, reason="inconsistent verification windows")
@@ -611,6 +623,39 @@ class EventLibrary:
         sampling error and incomplete coverage before interpreting these values.
         """
         return probabilities(self.rates(probe, focus, pair=pair), dwell)
+
+    def finite_probabilities(self, probe, focus, dwell, *, pair=None, max_hits=128):
+        """First-mark probabilities using each record at most once per exposure.
+
+        Average random orders of the independent records in each cell. Stop
+        at a non-return, an unmeasured cell, a request beyond its sample
+        size (exhausted) or a request beyond max_hits (limit). A miss means
+        blanking before any stop. Unresolved refers only to sampled failures.
+
+        Use fixed sample sizes chosen before seeing the labels. Averaging
+        over fresh libraries then gives the law of fresh verified collisions
+        with these same stopping rules and the same renewal assumption.
+        This is an estimate, not a confidence interval. Repeated queries
+        using one library are dependent. The empirical clock is unchanged.
+        """
+        self._require_controls()
+        if np.ndim(dwell) or not np.isfinite(dwell) or dwell < 0:
+            raise ValueError("One finite nonnegative dwell in seconds required")
+        weights = self.hazards(probe, focus)
+        marks = ("no change", "exchange", "unintended exchange", "buckling inversion",
+                 "damage", "unresolved")
+        rates, counts = [], []
+        for key, rows in self._groups.items():
+            rates.append(weights[key])
+            weights[key] = 0.
+            c = Counter(_outcome(r, pair) for r in rows)
+            counts.append([c[name] for name in marks])
+        rates.append(weights.sum())
+        counts.append([0] * len(marks))
+        total = float(sum(rates))
+        shares = np.asarray(rates) / (total or 1.)
+        p = _finite_race(shares, np.asarray(counts), total * dwell, max_hits)
+        return dict(zip(("miss", *marks[1:], "unmeasured", "exhausted", "limit"), p.tolist()))
 
     def expose(self, probe, focus, dwell, rng, *, max_hits=100):
         """First non-renewal mark. Poisson thinning skips verified returns to the basin."""

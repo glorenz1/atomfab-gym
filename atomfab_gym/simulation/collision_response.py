@@ -176,6 +176,21 @@ def next_hit(rates, remaining_s, rng):
     return remaining_s, None
 
 
+def can_verify_intact(label):
+    """Can this complete hold still yield a verified non-damage outcome?
+
+    Use only with a verifier that requires agreement with this label.
+    A false result does not establish damage. A skipped continuation must
+    stay unresolved and count towards the total number of trials.
+    """
+    return label in ("verified Si–C exchange", "no change", "buckling inversion")
+
+
+def can_verify_product(label):
+    """Can this hold classification ever yield a resolved product?"""
+    return can_verify_intact(label) or label in ("atom ejection", "bond damage")
+
+
 def verify_product(lat, z, positions, structure, hold, label, record, minimum):
     """Check the actual held product against relaxation with the same force provider."""
     evidence = hold_evidence(hold)
@@ -184,7 +199,7 @@ def verify_product(lat, z, positions, structure, hold, label, record, minimum):
                   defect_ids=tuple(evidence["coordination_defect_ids"]))
     if label == "atom ejection":
         return dict(record, outcome="damage", damage=True)
-    if label not in ("verified Si–C exchange", "no change", "buckling inversion", "bond damage"):
+    if not can_verify_product(label):
         return dict(record, reason=label)
 
     # Relax the actual post-impact coordinates. Never exchange or delete atoms here.
